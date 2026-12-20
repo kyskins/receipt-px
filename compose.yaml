@@ -1,0 +1,86 @@
+name: receipt-px
+services:
+  db:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_USER: receipt
+      POSTGRES_DB: receipt
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Generate POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U receipt -d receipt"]
+      interval: 3s
+      timeout: 3s
+      retries: 25
+    restart: unless-stopped
+  migrate:
+    build:
+      context: .
+      target: migrate
+    environment:
+      DATABASE_URL: postgresql://receipt:${POSTGRES_PASSWORD}@db:5432/receipt
+    depends_on:
+      db:
+        condition: service_healthy
+  permissions:
+    image: postgres:17-bookworm
+    environment:
+      PGHOST: db
+      PGUSER: receipt
+      PGDATABASE: receipt
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      RUNTIME_PASSWORD: ${APP_DB_PASSWORD:?Generate APP_DB_PASSWORD}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        psql -X -v ON_ERROR_STOP=1 <<'SQL'
+        \getenv password RUNTIME_PASSWORD
+        BEGIN;
+        SELECT 'CREATE ROLE receipt_runtime LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='receipt_runtime') \gexec
+        ALTER ROLE receipt_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD :'password';
+        GRANT USAGE ON SCHEMA public TO receipt_runtime;
+        GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO receipt_runtime;
+        REVOKE ALL ON TABLE "_prisma_migrations" FROM receipt_runtime;
+        REVOKE UPDATE, DELETE ON TABLE "LedgerEntry", "AuditLog", "EventLog" FROM receipt_runtime;
+        COMMIT;
+        SQL
+  app:
+    build:
+      context: .
+      target: runtime
+    environment:
+      DATABASE_URL: postgresql://receipt_runtime:${APP_DB_PASSWORD}@db:5432/receipt
+      APP_ORIGIN: ${DOCKER_ORIGIN:-${APP_ORIGIN:-http://localhost:3110}}
+      SESSION_SECRET: ${SESSION_SECRET:?Generate SESSION_SECRET}
+      ADMIN_WALLETS: ${ADMIN_WALLETS:-}
+      TRUST_PROXY: ${TRUST_PROXY:-none}
+      RATE_STORE: ${RATE_STORE:-postgres}
+      REDIS_URL: ${REDIS_URL:-}
+      REDIS_TOKEN: ${REDIS_TOKEN:-}
+      BIRDEYE_API_KEY: ${BIRDEYE_API_KEY:-}
+      HELIUS_API_KEY: ${HELIUS_API_KEY:-}
+      WEBHOOK_ENCRYPTION_KEY: ${WEBHOOK_ENCRYPTION_KEY:-}
+      CRON_SECRET: ${CRON_SECRET:-}
+      SOLANA_TRACKER_API_KEY: ${SOLANA_TRACKER_API_KEY:-}
+      SOLANA_RPC_URL: ${SOLANA_RPC_URL:-}
+      JUPITER_API_KEY: ${JUPITER_API_KEY:-}
+    depends_on:
+      permissions:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3110}:3000"
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  pgdata:

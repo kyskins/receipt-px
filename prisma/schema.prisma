@@ -1,0 +1,991 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  SUPPORT
+  MODERATOR
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum Status {
+  ACTIVE
+  SUSPENDED
+  BANNED
+  SHADOWBANNED
+  VIP
+}
+
+enum Asset {
+  XP
+  SCAN_CREDIT
+  SQUAD_XP
+  ELO
+}
+
+enum BattleType {
+  INSTANT
+  CHALLENGE
+  OFFICIAL
+}
+
+enum BattleStatus {
+  PENDING
+  ACTIVE
+  FINISHED
+  CANCELLED
+}
+
+enum Moderation {
+  VERIFIED
+  FLAGGED
+  HIDDEN
+}
+
+enum BattleMode {
+  STANDARD
+  HIGH_VOLUME
+  MEME_ONLY
+}
+
+enum TicketStatus {
+  OPEN
+  ANSWERED
+  CLOSED
+}
+
+model User {
+  primaryWalletAddress  String?                     @unique // Синхронизируется с primary LinkedWallet для совместимости с V1
+  username              String?
+  usernameNormalized    String?                     @unique
+  usernameChangedAt     DateTime?
+  bio                   String?
+  showWalletsPublic     Boolean                     @default(false)
+  showBalancePublic     Boolean                     @default(true)
+  sfxEnabled            Boolean                     @default(true)
+  currentWinStreak      Int                         @default(0)
+  bestWinStreak         Int                         @default(0)
+  streakLabel           String?
+  equippedFrameKey      String?
+  pinnedAchievements    String[]                    @default([])
+  activeSquadId         String? // Денормализовано; источник истины — SquadMember
+  lastSquadLeftAt       DateTime?
+  linkedWallets         LinkedWallet[]
+  portfolioAddresses PortfolioAddress[]
+  ethereumWallets       EthereumWallet[]
+  blockedWalletsCreated BlockedWallet[]             @relation("BlockedByUser")
+  hallSubmissions       HallSubmission[]
+  reactions             ReceiptReaction[]
+  achievements          UserAchievement[]
+  squadMember           SquadMember?
+  squadsCreated         Squad[]                     @relation("SquadCreator")
+  joinRequests          SquadJoinRequest[]          @relation("JoinRequester")
+  joinRequestsReviewed  SquadJoinRequest[]          @relation("JoinReviewer")
+  contractContribs      SquadContractContribution[]
+  squadActivities       SquadActivityLog[]
+  warsCreated           SquadWar[]                  @relation("WarCreator")
+  warsBannedAsA         SquadWar[]                  @relation("WarBanPlayerA")
+  warsBannedAsB         SquadWar[]                  @relation("WarBanPlayerB")
+  warSlots              SquadWarSlot[]
+  avatarVersion         Int                         @default(0)
+  sfxVolume             Float                       @default(0.3)
+  lastSquadPrintAt      DateTime?
+
+  id             String          @id @default(cuid())
+  walletAddress  String          @unique
+  email          String?         @unique
+  telegram       String?
+  displayName    String?
+  role           Role            @default(USER)
+  status         Status          @default(ACTIVE)
+  banReason      String?
+  bannedUntil    DateTime?
+  tier           UserTier        @default(USER)
+  countryCode    String?
+  xHandle        String?
+  xpBalance      Int             @default(0)
+  scanCredits    Int             @default(0)
+  eloRating      Int             @default(1000)
+  isBot          Boolean         @default(false)
+  isDemo         Boolean         @default(false)
+  badges         String[]
+  roomsHosted    LiveRoom[]      @relation("host")
+  roomsJoined    LiveRoom[]      @relation("rival")
+  receipts       Receipt[]
+  createdBattles Battle[]        @relation("creator")
+  joinedBattles  Battle[]        @relation("opponent")
+  watched        WatchedWallet[]
+  referralCode   String          @unique @default(cuid())
+  referredById   String?
+  referrer       User?           @relation("refs", fields: [referredById], references: [id], onDelete: SetNull)
+  referrals      User[]          @relation("refs")
+  tags           String[]
+  createdAt      DateTime        @default(now())
+  lastSeenAt     DateTime        @default(now())
+  sessions       Session[]
+  ledger         LedgerEntry[]   @relation("owner")
+  posted         LedgerEntry[]   @relation("poster")
+  notes          AdminNote[]     @relation("subject")
+  written        AdminNote[]     @relation("author")
+  audits         AuditLog[]
+  settings       SiteSetting[]
+  tickets        SupportTicket[]
+  messages       TicketMessage[]
+  keys           ApiKey[]
+  inbox          Notification[]
+
+  @@index([activeSquadId])
+  @@index([currentWinStreak])
+  @@index([role, status])
+  @@index([createdAt])
+  @@index([lastSeenAt])
+  @@index([referredById])
+}
+
+model WalletNonce {
+  purpose       String  @default("LOGIN")
+  linkUserId    String?
+  linkSessionId String?
+
+  id            String    @id @default(cuid())
+  walletAddress String
+  nonce         String    @unique
+  payloadJson   Json
+  expiresAt     DateTime
+  usedAt        DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([expiresAt])
+}
+
+model Session {
+  signedWallet String?
+  viewAsId     String?
+
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  ip        String
+  userAgent String
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, revokedAt])
+  @@index([ip])
+}
+
+model ApiKey {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  keyHash    String    @unique
+  name       String
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  prefix     String
+  createdAt  DateTime  @default(now())
+}
+
+model WalletSnapshotCache {
+  id            String   @id @default(cuid())
+  walletAddress String
+  timeframe     String
+  provider      String
+  dataJson      Json
+  riskFlagsJson Json?
+  fetchedAt     DateTime @default(now())
+  expiresAt     DateTime
+
+  @@unique([walletAddress, timeframe, provider])
+  @@index([expiresAt])
+}
+
+model Receipt {
+  isVerifiedOwner     Boolean           @default(false)
+  isAggregated        Boolean           @default(false)
+  analyzedWalletsJson Json?
+  rankTierKey         String?
+  balanceUsdSnapshot  Decimal?          @db.Decimal(18, 2)
+  streakLabelSnapshot String?
+  frameKey            String?
+  hallSubmission      HallSubmission?
+  reactions           ReceiptReaction[]
+
+  rankJson   Json?
+  authorName String?
+  removedAt  DateTime?
+
+  simulated       Boolean  @default(false)
+  id              String   @id @default(cuid())
+  slug            String   @unique
+  walletAddress   String
+  createdByUserId String?
+  creator         User?    @relation(fields: [createdByUserId], references: [id])
+  timeframe       String
+  hideUsd         Boolean  @default(false)
+  excludeSol      Boolean  @default(false)
+  hideDust        Boolean  @default(false)
+  verdictStamp    String
+  metricsJson     Json
+  topTradesJson   Json
+  isHidden        Boolean  @default(false)
+  viewsCount      Int      @default(0)
+  createdAt       DateTime @default(now())
+
+  @@index([walletAddress, timeframe, createdAt])
+  @@index([createdByUserId, createdAt])
+  @@index([isHidden, createdAt])
+}
+
+model Battle {
+  simulated      Boolean      @default(false)
+  id             String       @id @default(cuid())
+  slug           String       @unique
+  type           BattleType
+  status         BattleStatus
+  mode           BattleMode   @default(STANDARD)
+  timeframe      String
+  title          String?
+  walletA        String
+  walletB        String?
+  creatorUserId  String?
+  creator        User?        @relation("creator", fields: [creatorUserId], references: [id])
+  opponentUserId String?
+  opponent       User?        @relation("opponent", fields: [opponentUserId], references: [id])
+  startSnapshotA Json?
+  startSnapshotB Json?
+  endSnapshotA   Json?
+  endSnapshotB   Json?
+  scoreA         Float?
+  scoreB         Float?
+  winnerWallet   String?
+  flagsJson      Json?
+  weights        Json
+  isFeatured     Boolean      @default(false)
+  startsAt       DateTime
+  endsAt         DateTime
+  createdAt      DateTime     @default(now())
+
+  @@index([status, endsAt])
+  @@index([creatorUserId, createdAt])
+  @@index([opponentUserId, createdAt])
+  @@index([isFeatured])
+  @@index([winnerWallet, timeframe])
+}
+
+model WatchedWallet {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  walletAddress String
+  label         String?
+  createdAt     DateTime @default(now())
+
+  @@unique([userId, walletAddress])
+}
+
+model TokenModeration {
+  id          String     @id @default(cuid())
+  mintAddress String     @unique
+  symbol      String
+  name        String
+  status      Moderation
+  note        String?
+  updatedAt   DateTime   @updatedAt
+}
+
+model Usage {
+  key   String @id
+  count Int    @default(0)
+}
+
+model LedgerEntry {
+  squadId String?
+  squad   Squad?  @relation("LedgerSquad", fields: [squadId], references: [id], onDelete: Restrict)
+
+  id            String   @id @default(cuid())
+  userId        String?
+  user          User?    @relation("owner", fields: [userId], references: [id], onDelete: Restrict)
+  account       String
+  asset         Asset
+  amountDelta   Int
+  balanceAfter  Int
+  reason        String
+  referenceType String
+  referenceId   String
+  createdById   String?
+  createdBy     User?    @relation("poster", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt     DateTime @default(now())
+
+  @@unique([referenceId, account])
+  @@index([squadId, createdAt])
+  @@index([userId, createdAt])
+  @@index([asset, account, createdAt])
+}
+
+model AdminNote {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation("subject", fields: [userId], references: [id], onDelete: Restrict)
+  authorId  String
+  author    User     @relation("author", fields: [authorId], references: [id], onDelete: Restrict)
+  content   String
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String
+  actor      User     @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  action     String
+  targetType String
+  targetId   String
+  beforeJson Json?
+  afterJson  Json?
+  reason     String?
+  ip         String
+  userAgent  String
+  createdAt  DateTime @default(now())
+
+  @@index([targetId, createdAt])
+  @@index([actorId, createdAt])
+  @@index([createdAt])
+}
+
+model SiteSetting {
+  key         String   @id
+  valueJson   Json
+  updatedById String?
+  editor      User?    @relation(fields: [updatedById], references: [id], onDelete: Restrict)
+  updatedAt   DateTime @updatedAt
+}
+
+model FeatureFlag {
+  key         String   @id
+  enabled     Boolean
+  description String
+  updatedAt   DateTime @updatedAt
+}
+
+model SupportTicket {
+  id        String          @id @default(cuid())
+  userId    String
+  user      User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  subject   String
+  status    TicketStatus    @default(OPEN)
+  priority  String          @default("NORMAL")
+  createdAt DateTime        @default(now())
+  messages  TicketMessage[]
+
+  @@index([userId, status])
+}
+
+model TicketMessage {
+  id        String        @id @default(cuid())
+  ticketId  String
+  ticket    SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  authorId  String
+  author    User          @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  content   String
+  createdAt DateTime      @default(now())
+
+  @@index([ticketId, createdAt])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  content   String
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model RateLimit {
+  key       String   @id
+  hits      Int
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+model EventLog {
+  id        String   @id @default(cuid())
+  kind      String
+  userId    String?
+  detail    String
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([kind, createdAt])
+}
+
+enum RoomState {
+  WAITING
+  READY
+  COUNTDOWN
+  LIVE
+  FINISHED
+  CANCELLED
+  EXPIRED
+}
+
+model LiveRoom {
+  currency String @default("SOL")
+  hostWallet  String?
+  rivalWallet String?
+
+  code       String    @id
+  state      RoomState @default(WAITING)
+  hostId     String
+  rivalId    String?
+  host       User      @relation("host", fields: [hostId], references: [id])
+  rival      User?     @relation("rival", fields: [rivalId], references: [id])
+  hostReady  Boolean   @default(false)
+  rivalReady Boolean   @default(false)
+  startsAt   DateTime?
+  endsAt     DateTime?
+  expiresAt  DateTime
+  createdAt  DateTime  @default(now())
+  nextRead   DateTime?
+  sample     Json?
+  revision   Int       @default(0)
+
+  @@index([hostId, createdAt])
+  @@index([rivalId, createdAt])
+  @@index([state, nextRead])
+  @@index([expiresAt])
+}
+
+enum UserTier {
+  USER
+  PRO
+  VIP
+}
+
+enum WalletProviderType {
+  PHANTOM
+  SOLFLARE
+  BACKPACK
+  METAMASK
+  LEDGER
+  OTHER
+}
+
+enum HandleEntityType {
+  USER
+  SQUAD
+}
+
+enum SquadJoinPolicy {
+  OPEN
+  APPROVAL
+  INVITE_ONLY
+}
+
+enum SquadMemberRole {
+  LEADER
+  OFFICER
+  MEMBER
+}
+
+enum JoinRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ContractMetric {
+  VERIFIED_RECEIPTS
+  BATTLES_WON
+  RANK_5K_PULLS
+  GOAT_PULLS
+  WARS_WON
+}
+
+enum ContractStatus {
+  ACTIVE
+  COMPLETED
+  EXPIRED
+}
+
+enum HallBoard {
+  FAME
+  SHAME
+}
+
+enum ReactionType {
+  F
+  GG
+  HIM
+  COPING
+}
+
+enum AchievementRarity {
+  COMMON
+  RARE
+  EPIC
+  LEGENDARY
+}
+
+enum WarStatus {
+  LOBBY
+  READY_CHECK
+  BAN_PHASE
+  PICK_PHASE
+  LOCKED
+  LIVE
+  FINISHED
+  CANCELLED
+}
+
+enum WarTimeframe {
+  H24 @map("24H")
+  D7  @map("7D")
+}
+
+enum WarLane {
+  MID
+  WHALE
+  DEGEN
+  SNIPER
+  SURVIVOR
+}
+
+enum WarAutoClass {
+  GOAT
+  WHALE
+  SNIPER
+  DEGEN
+  BROKE
+}
+
+enum WebhookProvider {
+  TELEGRAM
+  DISCORD
+}
+
+model EthereumWallet {
+  address    String   @id
+  userId     String
+  verifiedAt DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model LinkedWallet {
+  id             String             @id @default(cuid())
+  userId         String
+  walletAddress  String             @unique
+  label          String?
+  walletProvider WalletProviderType @default(PHANTOM)
+  isPrimary      Boolean            @default(false)
+  isVerified     Boolean            @default(true)
+  verifiedAt     DateTime?
+  addedAt        DateTime           @default(now())
+  lastUsedAt     DateTime           @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isPrimary])
+}
+
+model BlockedWallet {
+  id            String   @id @default(cuid())
+  walletAddress String   @unique
+  reason        String
+  blockedById   String?
+  createdAt     DateTime @default(now())
+
+  blockedBy User? @relation("BlockedByUser", fields: [blockedById], references: [id], onDelete: SetNull)
+}
+
+// --- НИКИ И КАРАНТИН (ДЛЯ USER И SQUAD) ---
+
+model UsernameHistory {
+  id            String           @id @default(cuid())
+  entityType    HandleEntityType
+  entityId      String
+  oldNormalized String
+  releasedAt    DateTime // now + 30 дней
+  createdAt     DateTime         @default(now())
+
+  @@index([entityType, oldNormalized, releasedAt])
+  @@index([entityType, entityId])
+}
+
+model ReservedUsername {
+  word      String   @id // lowercase
+  reason    String
+  createdAt DateTime @default(now())
+}
+
+// --- РАНГИ ЧЕКОВ, ЗАЛ И РЕАКЦИИ ---
+
+model ReceiptRankTier {
+  id           String   @id @default(cuid())
+  key          String   @unique // DUST, BROKE, DECENT, COOKING, SHARK, WHALE, GOAT
+  label        String
+  tagline      String
+  minUsd       Decimal  @db.Decimal(18, 2)
+  maxUsd       Decimal? @db.Decimal(18, 2)
+  colorHex     String
+  isBossBanner Boolean  @default(false)
+  sortOrder    Int      @default(0)
+  updatedAt    DateTime @updatedAt
+}
+
+// Добавить поля в существующую модель Receipt:
+// createdByUserId     String?
+// creator             User?    @relation("ReceiptCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+// isVerifiedOwner     Boolean  @default(false)
+// isAggregated        Boolean  @default(false)
+// analyzedWalletsJson Json?
+// rankTierKey         String?
+// balanceUsdSnapshot  Decimal? @db.Decimal(18, 2)
+// streakLabelSnapshot String?
+// frameKey            String?
+// hallSubmission      HallSubmission?
+// reactions           ReceiptReaction[]
+
+model HallSubmission {
+  id         String    @id @default(cuid())
+  receiptId  String    @unique
+  userId     String
+  weekKey    String // напр. "2026-W51"
+  board      HallBoard
+  roiPercent Float     @default(0)
+  pnlUsd     Float     @default(0)
+  isHidden   Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+
+  receipt Receipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([weekKey, board, isHidden])
+}
+
+model ReceiptReaction {
+  id        String       @id @default(cuid())
+  receiptId String
+  userId    String?
+  voterHash String // userId или SHA-256(ip + salt)
+  type      ReactionType
+  createdAt DateTime     @default(now())
+
+  receipt Receipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([receiptId, voterHash])
+  @@index([receiptId, type])
+}
+
+// --- ДОСТИЖЕНИЯ ---
+
+model Achievement {
+  key         String            @id
+  title       String
+  description String
+  rarity      AchievementRarity @default(COMMON)
+  iconKey     String
+  xpReward    Int               @default(50)
+  isActive    Boolean           @default(true)
+  createdAt   DateTime          @default(now())
+
+  users UserAchievement[]
+}
+
+model UserAchievement {
+  id             String   @id @default(cuid())
+  userId         String
+  achievementKey String
+  unlockedAt     DateTime @default(now())
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  achievement Achievement @relation(fields: [achievementKey], references: [key], onDelete: Cascade)
+
+  @@unique([userId, achievementKey])
+  @@index([userId])
+}
+
+// --- СКВАДЫ, КОНТРАКТЫ И АКТИВНОСТЬ ---
+
+model Squad {
+  disbandedAt DateTime?
+
+  id               String          @id @default(cuid())
+  name             String
+  handle           String
+  handleNormalized String          @unique
+  tag              String
+  tagNormalized    String          @unique
+  description      String?
+  motd             String?
+  emblemJson       Json // { pixels: number[64], primary: "#...", secondary: "#..." }
+  joinPolicy       SquadJoinPolicy @default(OPEN)
+  inviteCode       String          @unique
+  maxMembers       Int             @default(50)
+  totalXp          Int             @default(0)
+  level            Int             @default(1)
+  winsCount        Int             @default(0)
+  lossesCount      Int             @default(0)
+  countryCode      String?
+  unlockedFrames   String[]        @default([])
+  isFrozen         Boolean         @default(false)
+  createdByUserId  String
+  createdAt        DateTime        @default(now())
+
+  createdBy       User               @relation("SquadCreator", fields: [createdByUserId], references: [id])
+  members         SquadMember[]
+  joinRequests    SquadJoinRequest[]
+  activities      SquadActivityLog[]
+  contracts       SquadContract[]
+  warsAsA         SquadWar[]         @relation("WarSquadA")
+  warsAsB         SquadWar[]         @relation("WarSquadB")
+  warsWon         SquadWar[]         @relation("WarWinnerSquad")
+  warCurrentTurns SquadWar[]         @relation("WarCurrentTurn")
+  warSlots        SquadWarSlot[]
+  webhooks        SquadWebhook[]
+  ledgerEntries   LedgerEntry[]      @relation("LedgerSquad")
+
+  @@index([totalXp])
+  @@index([countryCode])
+}
+
+model SquadMember {
+  id            String          @id @default(cuid())
+  squadId       String
+  userId        String          @unique // Строго 1 сквад на пользователя
+  role          SquadMemberRole @default(MEMBER)
+  contributedXp Int             @default(0)
+  joinedAt      DateTime        @default(now())
+
+  squad Squad @relation(fields: [squadId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([squadId, role])
+}
+
+model SquadJoinRequest {
+  id           String            @id @default(cuid())
+  squadId      String
+  userId       String
+  message      String?
+  status       JoinRequestStatus @default(PENDING)
+  reviewedById String?
+  createdAt    DateTime          @default(now())
+  reviewedAt   DateTime?
+
+  squad      Squad @relation(fields: [squadId], references: [id], onDelete: Cascade)
+  user       User  @relation("JoinRequester", fields: [userId], references: [id], onDelete: Cascade)
+  reviewedBy User? @relation("JoinReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([squadId, status])
+}
+
+model SquadActivityLog {
+  id          String   @id @default(cuid())
+  squadId     String
+  actorUserId String?
+  type        String // MEMBER_JOIN, MEMBER_KICK, ROLE_CHANGE, GOAT_PULL, WAR_WIN, CONTRACT_DONE
+  payloadJson Json?
+  createdAt   DateTime @default(now())
+
+  squad     Squad @relation(fields: [squadId], references: [id], onDelete: Cascade)
+  actorUser User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([squadId, createdAt])
+}
+
+model SquadContractTemplate {
+  id             String         @id @default(cuid())
+  key            String         @unique
+  title          String
+  description    String
+  metric         ContractMetric
+  targetCount    Int
+  xpReward       Int
+  rewardFrameKey String?
+  isActive       Boolean        @default(true)
+  createdAt      DateTime       @default(now())
+
+  contracts SquadContract[]
+}
+
+model SquadContract {
+  id           String         @id @default(cuid())
+  squadId      String
+  templateId   String
+  weekKey      String
+  targetCount  Int
+  currentCount Int            @default(0)
+  status       ContractStatus @default(ACTIVE)
+  expiresAt    DateTime
+  completedAt  DateTime?
+  createdAt    DateTime       @default(now())
+
+  squad         Squad                       @relation(fields: [squadId], references: [id], onDelete: Cascade)
+  template      SquadContractTemplate       @relation(fields: [templateId], references: [id])
+  contributions SquadContractContribution[]
+
+  @@unique([squadId, templateId, weekKey])
+  @@index([squadId, weekKey, status])
+}
+
+model SquadContractContribution {
+  id         String   @id @default(cuid())
+  contractId String
+  userId     String
+  delta      Int      @default(1)
+  sourceType String // RECEIPT, BATTLE, WAR
+  sourceId   String
+  createdAt  DateTime @default(now())
+
+  contract SquadContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([contractId, sourceType, sourceId])
+}
+
+// --- ВОЙНЫ 5×5 (CLAN DRAFT) ---
+
+model SquadWar {
+  practice      Boolean   @default(false)
+  roster        Json?
+  revision      Int       @default(0)
+  leaseUntil    DateTime?
+  frozenWeights Json?
+
+  id                 String       @id @default(cuid())
+  slug               String       @unique
+  squadAId           String
+  squadBId           String
+  createdByUserId    String
+  status             WarStatus    @default(LOBBY)
+  timeframe          WarTimeframe @default(H24)
+  currentTurnSquadId String?
+  currentPhaseStep   Int          @default(0)
+  turnExpiresAt      DateTime?
+  readyA             Boolean      @default(false)
+  readyB             Boolean      @default(false)
+  banPlayerAId       String? // Игрок сквада B, забаненный сквадом A
+  banPlayerBId       String? // Игрок сквада A, забаненный сквадом B
+  scoreA             Int          @default(0)
+  scoreB             Int          @default(0)
+  totalDuelScoreA    Float?
+  totalDuelScoreB    Float?
+  winnerSquadId      String?
+  eventsLogJson      Json? // Хронология пиков/банов для нижней ленты
+  startedAt          DateTime?
+  endsAt             DateTime?
+  createdAt          DateTime     @default(now())
+
+  squadA           Squad          @relation("WarSquadA", fields: [squadAId], references: [id])
+  squadB           Squad          @relation("WarSquadB", fields: [squadBId], references: [id])
+  createdBy        User           @relation("WarCreator", fields: [createdByUserId], references: [id])
+  currentTurnSquad Squad?         @relation("WarCurrentTurn", fields: [currentTurnSquadId], references: [id], onDelete: SetNull)
+  winnerSquad      Squad?         @relation("WarWinnerSquad", fields: [winnerSquadId], references: [id], onDelete: SetNull)
+  banPlayerA       User?          @relation("WarBanPlayerA", fields: [banPlayerAId], references: [id], onDelete: SetNull)
+  banPlayerB       User?          @relation("WarBanPlayerB", fields: [banPlayerBId], references: [id], onDelete: SetNull)
+  slots            SquadWarSlot[]
+
+  @@index([status, endsAt])
+  @@index([squadAId])
+  @@index([squadBId])
+}
+
+model SquadWarSlot {
+  id                String       @id @default(cuid())
+  warId             String
+  squadId           String
+  lane              WarLane
+  userId            String
+  autoClass         WarAutoClass
+  startSnapshotJson Json?
+  endSnapshotJson   Json?
+  duelScore         Float?
+  isWinner          Boolean?
+  giantSlayerBonus  Boolean      @default(false)
+  pickedAt          DateTime     @default(now())
+
+  war   SquadWar @relation(fields: [warId], references: [id], onDelete: Cascade)
+  squad Squad    @relation(fields: [squadId], references: [id])
+  user  User     @relation(fields: [userId], references: [id])
+
+  @@unique([warId, squadId, lane])
+  @@unique([warId, userId])
+}
+
+// --- ВЕБХУКИ (TELEGRAM / DISCORD) ---
+
+model SquadWebhook {
+  id              String          @id @default(cuid())
+  squadId         String
+  provider        WebhookProvider
+  label           String
+  targetEncrypted String // AES-256-GCM
+  targetMasked    String // Безопасное превью для UI
+  eventsJson      Json // ["GOAT_PULL", "WAR_WIN", "CONTRACT_DONE", "KILLSTREAK_5"]
+  isEnabled       Boolean         @default(true)
+  lastStatus      Int?
+  lastError       String?
+  lastSentAt      DateTime?
+  createdAt       DateTime        @default(now())
+
+  squad      Squad                @relation(fields: [squadId], references: [id], onDelete: Cascade)
+  deliveries WebhookDeliveryLog[]
+
+  @@index([squadId, isEnabled])
+}
+
+model WebhookDeliveryLog {
+  id         String   @id @default(cuid())
+  webhookId  String
+  eventType  String
+  statusCode Int?
+  error      String?
+  createdAt  DateTime @default(now())
+
+  webhook SquadWebhook @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+
+  @@index([webhookId, createdAt])
+}
+
+model StreakPair {
+  key     String   @id
+  lastWin DateTime
+}
+
+model HookQueue {
+  id        String   @id @default(cuid())
+  squadId   String
+  hookId    String
+  event     String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model PortfolioAddress {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields:[userId], references:[id], onDelete:Cascade)
+  chain String
+  address String
+  verified Boolean @default(false)
+  createdAt DateTime @default(now())
+  @@unique([userId,chain,address])
+}
