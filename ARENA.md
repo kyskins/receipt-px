@@ -61,6 +61,14 @@ The application pause and the program pause are separate. Save the server rules,
 
 Mainnet remains disabled in code even if its environment flag changes. An independent contract audit, multisig custody for administrative and treasury authorities, production-grade resolver and price controls, transaction reconciliation after interruptions, load testing and regional review remain release gates. This build is for sandbox and Devnet validation.
 
+## Get Test Tokens
+
+Apply migration `0009_devnet_grant` and the runtime grants before enabling the faucet. Set `DEVNET_FAUCET_SECRET_KEY` only on the isolated Devnet server. Use a dedicated base58 signer funded with the configured six-decimal test SPL mint and enough Devnet SOL to create recipients' associated token accounts. Keep mint and program authorities offline. Remove the distributor setting to disable issuance.
+
+On `/stakes`, log in with the primary Solana account. Get Test Tokens sends 100 TEST SPL to that address and pays the transfer fees from the distributor. The recipient address is visible on Devnet. Players need their own Devnet SOL for match transactions. All players must use the same server. Loopback addresses work on the host Mac only. For a remote group use a shared HTTPS origin, a persistent database and the same Devnet program and mint.
+
+`GET /api/stakes/faucet` reports the token balance, transfer status, signature and next claim time. `POST /api/stakes/faucet` accepts only an empty JSON object. A serializable reservation limits claims to one per user and wallet per mint over a rolling 24 hours. A pending signature remains reserved across HTTP timeouts. Refresh status before retrying a transfer. The cooldown relies on the server database and resets if a temporary database is discarded.
+
 ## HTTP checks
 
 The wallet HTTP suite targets only a disposable stack on port 3197. The staff variant additionally checks the Docker Compose project label and tmpfs storage before creating temporary roles. Never use the development fixtures in the working database.

@@ -39,6 +39,30 @@ const key = (pubkey: PublicKey, isWritable = false, isSigner = false) => ({
   isWritable,
   isSigner,
 });
+export function tokenAccount(owner: PublicKey, mint: PublicKey) {
+  return PublicKey.findProgramAddressSync(
+    [owner.toBuffer(), tokenProgram.toBuffer(), mint.toBuffer()],
+    ataProgram,
+  )[0];
+}
+export function ensureTokenAccount(
+  payer: PublicKey,
+  owner: PublicKey,
+  mint: PublicKey,
+) {
+  return new TransactionInstruction({
+    programId: ataProgram,
+    keys: [
+      key(payer, true, true),
+      key(tokenAccount(owner, mint), true),
+      key(owner),
+      key(mint),
+      key(SystemProgram.programId),
+      key(tokenProgram),
+    ],
+    data: Buffer.from([1]),
+  });
+}
 function num(n: bigint, size = 8) {
   const b = Buffer.alloc(size);
   if (size === 8) b.writeBigUInt64LE(n);
@@ -89,10 +113,7 @@ export function instruction(
   const p = pdas(m.programId, m.matchCode),
     mint = new PublicKey(m.mint),
     owner = new PublicKey(actor);
-  const ata = PublicKey.findProgramAddressSync(
-    [owner.toBuffer(), tokenProgram.toBuffer(), mint.toBuffer()],
-    ataProgram,
-  )[0];
+  const ata = tokenAccount(owner, mint);
   const names = {
     CREATOR: "create_and_deposit",
     OPPONENT: "join_and_deposit",
@@ -151,19 +172,7 @@ export function instruction(
     keys,
     data: Buffer.concat(data),
   });
-  const ensureAta = new TransactionInstruction({
-    programId: ataProgram,
-    keys: [
-      key(owner, true, true),
-      key(ata, true),
-      key(owner),
-      key(mint),
-      key(SystemProgram.programId),
-      key(tokenProgram),
-    ],
-    data: Buffer.from([1]),
-  });
-  return { ix, ensureAta };
+  return { ix, ensureAta: ensureTokenAccount(owner, owner, mint) };
 }
 export class SolanaEscrowAdapter {
   readonly rpc: Connection;

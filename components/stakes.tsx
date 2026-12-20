@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { TestTokens } from "./test-tokens";
 import { api, useApp, useAction } from "./shell";
 import { State } from "./ui";
 import { Tabs } from "./ui/pixel";
@@ -35,6 +36,7 @@ type Lobby = {
   paused: boolean;
   credits: number;
   devnetMint: string | null;
+  faucetEnabled: boolean;
   minStake: number;
   maxStake: number;
   matches: Match[];
@@ -152,6 +154,7 @@ export function Stakes({
   slug?: string;
 }) {
   const { me, t, link, login } = useApp(),
+    client = useQueryClient(),
     { busy, run } = useAction();
   const [mode, choose] = useState<(typeof modes)[number]>("STACK_BRACKET"),
     [stake, set] = useState(20),
@@ -174,6 +177,7 @@ export function Stakes({
     fail(null);
     try {
       await sendDevnet(m, action);
+      void client.invalidateQueries({ queryKey: ["devnet-grant", me?.id] });
       await q.refetch();
     } catch (e) {
       fail(e as Error);
@@ -229,6 +233,13 @@ export function Stakes({
                 + {t("Ещё кошелёк", "Link wallet")}
               </button>
             </div>
+          )}
+          {me && d?.network === "DEVNET" && d.devnetMint && d.faucetEnabled && (
+            <TestTokens
+              key={me.walletAddress}
+              wallet={me.walletAddress}
+              mint={d.devnetMint}
+            />
           )}
           <State loading={q.isLoading} error={q.error} retry={q.refetch} />
           {d && (

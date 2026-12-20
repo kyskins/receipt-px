@@ -52,6 +52,7 @@ const schema = z
     RESOLVER_PUBKEY: optional.pipe(walletAddress.optional()),
     RESOLVER_SECRET_KEY: optional,
     DEVNET_USDC_MINT: optional.pipe(walletAddress.optional()),
+    DEVNET_FAUCET_SECRET_KEY: optional,
     SOLANA_TRACKER_API_KEY: optional,
     TRUST_PROXY: z
       .enum(["none", "cloudflare", "vercel", "nginx"])

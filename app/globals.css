@@ -2723,3 +2723,27 @@ svg.pixel-icon,
     animation: none;
   }
 }
+
+.tokenFaucet {
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.faucetInfo {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.faucetInfo .row {
+  font-size: 13px;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.tokenFaucet button {
+  min-width: 184px;
+}
+.tokenFaucet button:disabled {
+  cursor: default;
+}
+@media (max-width: 640px) {
+  .tokenFaucet button { width: 100%; }
+}

@@ -29,6 +29,7 @@ import {
 } from "./settings";
 import { createShow, rules, sideFor } from "../b4b/show";
 import { policy, allowed } from "../service";
+import { faucet, faucetEnabled } from "./faucet";
 const cmd = z
   .object({
     mode: z.enum(modes),
@@ -621,6 +622,14 @@ export async function stakeApi(
   const user = await requireAuth(req),
     [, id, op] = parts;
   await limit("stake:" + user.id, req.method === "GET" ? 100 : 40);
+  if (id === "faucet" && parts.length === 2) {
+    const current = await rules();
+    if (!faucetEnabled(current.network))
+      throw new Fault("Devnet faucet disabled", 403);
+    allowed(await policy(), "battles");
+    gate(current, req);
+    return faucet(req, user, body);
+  }
   if (req.method === "GET" && !id) {
     const rows = await db.stakedMatch.findMany({
       where: {
@@ -653,6 +662,7 @@ export async function stakeApi(
     const r = await rules();
     return json({
       network: r.network,
+      faucetEnabled: !r.paused && r.mintEnabled && faucetEnabled(r.network),
       feeBps: r.network === "SANDBOX" ? 0 : r.feeBps,
       paused: r.paused,
       credits: user.sandboxCredits,

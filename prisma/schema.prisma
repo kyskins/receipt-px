@@ -1021,6 +1021,19 @@ enum StakeState {
   TIMEOUT_REFUNDED
 }
 
+model DevnetGrant {
+  signature            String   @id
+  userId               String
+  wallet               String
+  mint                 String
+  lastValidBlockHeight Int
+  createdAt            DateTime @default(now())
+  status               String   @default("pending")
+
+  @@index([mint, userId, createdAt])
+  @@index([mint, wallet, createdAt])
+}
+
 model StakedMatch {
   id                  String        @id @default(cuid())
   matchCode           String        @unique
