@@ -88,11 +88,14 @@ export function standardSigner(wallet: Wallet): SolanaSigner | undefined {
         format: SignatureFormat = "siws";
       const canSign =
         signMessage && account.features.includes("solana:signMessage");
-      // Some extensions implement SIWS by silently selecting the first account.
-      // Prefer account-scoped signing for multiple accounts and MetaMask.
+      // Keep the exact SIWS bytes and selected account in Phantom's test mode
+      // and in wallets that may otherwise default to their first account.
       if (
         canSign &&
-        (accounts().length > 1 || /metamask/i.test(wallet.name) || !signIn)
+        (accounts().length > 1 ||
+          /metamask/i.test(wallet.name) ||
+          wallet.name === "Phantom" ||
+          !signIn)
       ) {
         const [out] = await signMessage.signMessage({
           account,

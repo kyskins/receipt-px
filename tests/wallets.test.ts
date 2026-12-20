@@ -81,6 +81,54 @@ test("Solana signMessage-only extension is selectable before connect and signs f
   accounts = accounts.slice(0, 1);
   await assert.rejects(signer.sign(second, input, first), /Wallet changed/);
 });
+test("Phantom signs exact SIWS bytes with the selected account and never retries a rejection", async () => {
+  const login = inputFor(origin, first, proof.nonce, now, end);
+  const text = createSignInMessageText(login);
+  const account = {
+    address: first,
+    publicKey: a.publicKey,
+    chains: ["solana:mainnet", "solana:devnet"],
+    features: ["solana:signMessage"],
+  };
+  let mode = "ok";
+  let calls = 0;
+  const signer = standardSigner({
+    name: "Phantom",
+    chains: account.chains,
+    accounts: [account],
+    features: {
+      "standard:connect": { connect: async () => ({ accounts: [account] }) },
+      "solana:signIn": {
+        signIn: () => assert.fail("Unexpected second prompt"),
+      },
+      "solana:signMessage": {
+        signMessage: async (request: {
+          account: WalletAccount;
+          message: Uint8Array;
+        }) => {
+          calls++;
+          assert.equal(request.account, account);
+          assert.deepEqual(request.message, new TextEncoder().encode(text));
+          if (mode === "cancel") throw Error("Request rejected");
+          if (mode === "alter") request.message[0] ^= 1;
+          return [
+            {
+              signedMessage: request.message,
+              signature: nacl.sign.detached(request.message, a.secretKey),
+            },
+          ];
+        },
+      },
+    },
+  } as unknown as Wallet)!;
+  const result = await signer.sign(first, login);
+  assert(verifySignature(text, first, result.signature, result.format));
+  mode = "alter";
+  await assert.rejects(signer.sign(first, login), /Signed message mismatch/);
+  mode = "cancel";
+  await assert.rejects(signer.sign(first, login), /Request rejected/);
+  assert.equal(calls, 3);
+});
 test("Ethereum account selection binds personal_sign to the reviewed account, origin and profile", async () => {
   const one = EthereumWallet.createRandom(),
     two = EthereumWallet.createRandom();
