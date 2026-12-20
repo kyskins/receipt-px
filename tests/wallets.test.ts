@@ -5,7 +5,7 @@ import type { Wallet, WalletAccount } from "@wallet-standard/base";
 import bs58 from "bs58";
 import nacl from "tweetnacl";
 import { createSignInMessageText } from "@solana/wallet-standard-util";
-import { inputFor } from "../lib/siws";
+import { checkInput, inputFor } from "../lib/siws";
 import { standardSigner } from "../lib/solana-signer";
 import { ethereumSigner } from "../lib/ethereum-provider";
 import { ethereumMessage, verifyEthereum } from "../lib/ethereum";
@@ -81,8 +81,31 @@ test("Solana signMessage-only extension is selectable before connect and signs f
   accounts = accounts.slice(0, 1);
   await assert.rejects(signer.sign(second, input, first), /Wallet changed/);
 });
+test("SIWS preserves the configured cluster and rejects unknown chains", () => {
+  const main = inputFor(origin, first, proof.nonce, now, end);
+  assert.equal(main.chainId, "solana:mainnet");
+  const dev = { ...main, chainId: "solana:devnet" as const };
+  const message = createSignInMessageText(checkInput(dev, first));
+  const signature = nacl.sign.detached(
+    new TextEncoder().encode(message),
+    a.secretKey,
+  );
+  assert(verifySignature(message, first, signature));
+  assert(!verifySignature(createSignInMessageText(main), first, signature));
+  assert.throws(() =>
+    checkInput({ ...dev, chainId: "invalid" as never }, first),
+  );
+});
 test("Phantom signs exact SIWS bytes with the selected account and never retries a rejection", async () => {
-  const login = inputFor(origin, first, proof.nonce, now, end);
+  const login = inputFor(
+    origin,
+    first,
+    proof.nonce,
+    now,
+    end,
+    undefined,
+    "solana:devnet",
+  );
   const text = createSignInMessageText(login);
   const account = {
     address: first,

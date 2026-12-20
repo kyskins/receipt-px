@@ -41,6 +41,9 @@ const schema = z
     BIRDEYE_API_KEY: optional,
     HELIUS_API_KEY: optional,
     STAKES_PROGRAM_ID: optional.pipe(walletAddress.optional()),
+    SIWS_CHAIN_ID: z
+      .enum(["solana:mainnet", "solana:devnet"])
+      .default("solana:mainnet"),
     STAKES_MAINNET_ENABLED: z
       .enum(["true", "false"])
       .default("false")

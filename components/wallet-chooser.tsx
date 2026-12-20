@@ -54,6 +54,29 @@ function feedback(error: unknown, t: Translate) {
       "Завершите предыдущий запрос в расширении.",
       "Complete the pending request in the extension.",
     );
+  if (
+    /chain|network/i.test(message) &&
+    /invalid|wrong|mismatch|match/i.test(message)
+  )
+    return t(
+      "Сеть в кошельке не совпадает с сетью входа. Проверьте сеть Solana и повторите вход.",
+      "Wallet network mismatch. Check the Solana network and sign in again.",
+    );
+  if (/domain|origin|uri mismatch/i.test(message))
+    return t(
+      "Кошелёк не подтвердил домен. Сверьте адрес сайта и порт.",
+      "The wallet could not confirm the domain. Check the site address and port.",
+    );
+  if (message === "Signed message mismatch")
+    return t(
+      "Кошелёк вернул изменённое сообщение или неверный формат подписи. Вход остановлен.",
+      "The wallet returned different message bytes or an invalid signature format. Sign-in stopped.",
+    );
+  if (message === "Invalid signature")
+    return t(
+      "Сервер не подтвердил подпись. Сверьте аккаунт и повторите вход.",
+      "Server signature verification failed. Check the selected account and retry.",
+    );
   if (/signature|mismatch/i.test(message))
     return t(
       "Не удалось подтвердить подпись адреса. Проверьте аккаунт и формат подписи.",

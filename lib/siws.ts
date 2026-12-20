@@ -6,12 +6,13 @@ export const inputFor = (
   issuedAt: Date,
   expiresAt: Date,
   linkTo?: string,
+  chainId: "solana:mainnet" | "solana:devnet" = "solana:mainnet",
 ) => ({
   domain: new URL(uri).host,
   uri,
   address,
   version: "1" as const,
-  chainId: "solana:mainnet",
+  chainId,
   statement: linkTo
     ? "Link this wallet to RECEIPT.PX profile " +
       linkTo +
@@ -26,6 +27,7 @@ export function checkInput(input: SignInput, address: string, linkTo?: string) {
   const issue = new Date(input.issuedAt),
     end = new Date(input.expirationTime);
   if (
+    !["solana:mainnet", "solana:devnet"].includes(input.chainId) ||
     +end - +issue !== 300000 ||
     +end <= Date.now() ||
     +issue > Date.now() + 30000 ||
@@ -39,6 +41,7 @@ export function checkInput(input: SignInput, address: string, linkTo?: string) {
     issue,
     end,
     linkTo,
+    input.chainId,
   );
   if (createSignInMessageText(expected) !== createSignInMessageText(input))
     throw Error("Unexpected sign-in message");

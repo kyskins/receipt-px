@@ -55,6 +55,7 @@ services:
     environment:
       DATABASE_URL: postgresql://receipt_runtime:${APP_DB_PASSWORD}@db:5432/receipt
       APP_ORIGIN: ${DOCKER_ORIGIN:-${APP_ORIGIN:-http://localhost:3110}}
+      SIWS_CHAIN_ID: ${SIWS_CHAIN_ID:-solana:mainnet}
       SESSION_SECRET: ${SESSION_SECRET:?Generate SESSION_SECRET}
       ADMIN_WALLETS: ${ADMIN_WALLETS:-}
       TRUST_PROXY: ${TRUST_PROXY:-none}

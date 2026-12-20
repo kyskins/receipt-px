@@ -101,6 +101,7 @@ export async function auth(req: NextRequest, path: string, body: unknown) {
       createdAt,
       expiresAt,
       link?.user.walletAddress,
+      env().SIWS_CHAIN_ID,
     );
     await db.walletNonce.create({
       data: {
@@ -158,6 +159,7 @@ export async function auth(req: NextRequest, path: string, body: unknown) {
     challenge.createdAt,
     challenge.expiresAt,
     link?.user.walletAddress,
+    env().SIWS_CHAIN_ID,
   );
   const message = createSignInMessageText(input);
   if (
@@ -167,7 +169,7 @@ export async function auth(req: NextRequest, path: string, body: unknown) {
         account: {
           address: publicKey,
           publicKey: bs58.decode(publicKey),
-          chains: ["solana:mainnet"],
+          chains: [input.chainId],
           features: ["solana:signIn"],
         },
         signature: sig,
