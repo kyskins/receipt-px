@@ -656,6 +656,8 @@ export async function stakeApi(
       feeBps: r.network === "SANDBOX" ? 0 : r.feeBps,
       paused: r.paused,
       credits: user.sandboxCredits,
+      devnetMint:
+        r.network === "DEVNET" ? (env().DEVNET_USDC_MINT ?? null) : null,
       minStake: r.minStake,
       maxStake: r.maxStake,
       matches: rows.map((m) => {

@@ -34,6 +34,7 @@ type Lobby = {
   feeBps: number;
   paused: boolean;
   credits: number;
+  devnetMint: string | null;
   minStake: number;
   maxStake: number;
   matches: Match[];
@@ -192,10 +193,15 @@ export function Stakes({
             </Link>
           </div>
           <p>
-            {t(
-              "Соперники и исход видны на арене. Тестовые кредиты нельзя обменять или вывести.",
-              "Player names and results are public. Test credits have no cash value and cannot be withdrawn.",
-            )}
+            {d?.network === "DEVNET"
+              ? t(
+                  "Имена игроков и результат видны на арене. В Phantom выберите Solana Devnet. Для взноса нужны тестовые SPL-токены, для комиссий — тестовые SOL.",
+                  "Player names and results are public. Select Solana Devnet in Phantom. Entries use test SPL tokens. Network fees use Devnet SOL.",
+                )
+              : t(
+                  "Соперники и исход видны на арене. Тестовые кредиты нельзя обменять или вывести.",
+                  "Player names and results are public. Test credits have no cash value and cannot be withdrawn.",
+                )}
           </p>
           {!me ? (
             <button className="primary" onClick={login}>
@@ -203,9 +209,22 @@ export function Stakes({
             </button>
           ) : (
             <div className="row">
-              <span className="tag">
-                {d?.network} · {d?.credits} TEST
-              </span>
+              {d && (
+                <span className="tag">
+                  {d.network}
+                  {d.network === "SANDBOX" && ` · ${d.credits} TEST`}
+                </span>
+              )}
+              {d?.devnetMint && (
+                <a
+                  className="btn"
+                  href={`https://explorer.solana.com/address/${d.devnetMint}?cluster=devnet`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {t("Тестовый токен", "Test token")} ↗
+                </a>
+              )}
               <button onClick={link}>
                 + {t("Ещё кошелёк", "Link wallet")}
               </button>
@@ -271,7 +290,7 @@ export function Stakes({
                     </button>
                   ))}
                   <small>
-                    {d.network === "SANDBOX" ? "TEST" : "DEV USDC"} ·{" "}
+                    {d.network === "SANDBOX" ? "TEST" : "TEST SPL"} ·{" "}
                     {d.feeBps / 100}% fee
                   </small>
                 </div>

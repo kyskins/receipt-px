@@ -45,6 +45,16 @@ The wallet in ANCHOR_WALLET must be the same local upgrade authority in both she
 
 ## Devnet gate
 
+The [Devnet test deployment](https://explorer.solana.com/tx/2Va4A2TnYNwATPsMejEUzbznPbVC3GmckPRKFYubqtrFD598P6quX41S3Q7aWHDEJCjcTigyyNwK9y3NtKb68f5a?cluster=devnet) uses program `6CMvuQ1UEHcXTWgdWPMr3iprZ1wwjGN12eGGa8KRacaQ` and [test SPL mint](https://explorer.solana.com/address/fVQLf1oedFK4r8fRxX4gPgDk19JrvQ1GQbrdBKahVgr?cluster=devnet) `fVQLf1oedFK4r8fRxX4gPgDk19JrvQ1GQbrdBKahVgr`. The mint is a project test token with six decimals. It has no redemption value. The server setting for its address is named `DEVNET_USDC_MINT`. Use `SIWS_CHAIN_ID=solana:devnet` for the dedicated sign-in server and select Solana Devnet in Phantom. The login setting does not switch the escrow network.
+
+Keep the local test binaries separate. Devnet rejected the legacy SBPFv0 output. Build the Devnet artifact with the [SBPFv3 toolchain](https://github.com/anza-xyz/cargo-build-sbf#sbfpv3-migration), platform-tools v1.59, and the pinned lockfile. Use a current Agave 4 CLI for deployment. The deployed test build used size optimization and had SHA-256 `c4a55551a5e6034e88c5c4bf83dfe7a3330534ed64208c314a13e0ceda8f2d5e`. The local LiteSVM 0.8 fixture targets the legacy build. Use a v3-compatible runtime for the Devnet artifact.
+
+```sh
+cargo-build-sbf --manifest-path programs/b4b-escrow/Cargo.toml --arch v3 \
+  --tools-version v1.59 --optimize-size --features test-mints \
+  --sbf-out-dir target/devnet -- --locked
+```
+
 Deploy and initialize a dedicated Devnet instance before selecting Devnet. The upgrade authority initializes Config with a resolver, treasury and fee ceiling. Only use a six-decimal classic SPL test mint. Set the server-only variables in `.env.example` and provide the Devnet resolver key as a base58-encoded Solana keypair in a secure server environment. The resolver is trusted to choose the outcome. Wallet funds are released by the program through independent claims.
 
 The application pause and the program pause are separate. Save the server rules, then have the program administrator synchronize pause and mint settings through Phantom on Devnet. A successful on-chain action is recorded after confirmation. If RPC confirmation fails, verify the saved transaction signature before sending another request. Test account switching, rejected signatures, timeouts and claims with real Phantom before opening traffic. Administrative review of a Devnet dispute queues a resolver decision. Only a confirmed resolution finalizes that match in the database.
