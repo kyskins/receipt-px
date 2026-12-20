@@ -124,7 +124,7 @@ export async function game(req: NextRequest, parts: string[], body: unknown) {
       return json(await profileBalance(id));
     }
     if (kind === "users" && id && parts.length === 2)
-      return json(await profileCard(id));
+      return json(await profileCard(id, u));
     if (kind === "hall") return json(await hall(q.get("week") === "last"));
     if (kind === "squads")
       return json(id ? await squadInfo(id, u) : await directory());

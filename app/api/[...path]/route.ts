@@ -1,3 +1,4 @@
+import { platform } from "@/lib/platform";
 import { game } from "@/lib/game-api";
 import { NextRequest } from "next/server";
 import { z } from "zod";
@@ -50,7 +51,8 @@ async function dispatch(
       q = req.nextUrl.searchParams;
     if (parts.length > 5 || parts.some((p) => !/^[a-zA-Z0-9_-]{1,80}$/.test(p)))
       throw new Fault("Invalid route", 400);
-    const res = await game(req, parts, body);
+    const res =
+      (await platform(req, parts, body)) ?? (await game(req, parts, body));
     if (res) return res;
     if (action === "GET health") {
       await db.$queryRaw`SELECT 1`;
@@ -166,7 +168,7 @@ async function dispatch(
         );
     }
     if (req.method === "GET" && parts.length === 2 && parts[0] === "receipts")
-      return json(await receipt(parts[1], true));
+      return json(await receipt(parts[1]));
     if (req.method === "GET" && parts.length === 2 && parts[0] === "battles")
       return json(await battle(parts[1]));
     if (action === "POST receipts/sol") {

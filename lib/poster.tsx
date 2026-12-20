@@ -478,3 +478,49 @@ export async function warPoster(w: WarInfo) {
     },
   );
 }
+export async function arenaPoster(title: string, line: string, story: boolean) {
+  const [tiny, mono] = await (files ??= Promise.all([
+    font("Tiny5-Regular.ttf"),
+    font("GeistMono-Regular.ttf"),
+  ]));
+  return new ImageResponse(
+    <div
+      style={{
+        ...col,
+        width: "100%",
+        height: "100%",
+        padding: 72,
+        justifyContent: "space-between",
+        background: ink,
+        color: paper,
+        fontFamily: "Mono",
+        fontSize: 32,
+        border: "16px solid " + lime,
+      }}
+    >
+      <div style={{ ...row, color: lime }}>
+        <span>RECEIPT.PX</span>
+        <span>05 / TV</span>
+      </div>
+      <div
+        style={{
+          ...col,
+          fontFamily: "Tiny",
+          fontSize: title.length > 35 ? 64 : 88,
+          lineHeight: 1,
+        }}
+      >
+        {title}
+      </div>
+      <span style={{ color: lime }}>{line}</span>
+    </div>,
+    {
+      width: story ? 1080 : 1200,
+      height: story ? 1350 : 630,
+      fonts: [
+        { name: "Tiny", data: tiny },
+        { name: "Mono", data: mono },
+      ],
+    },
+  );
+}

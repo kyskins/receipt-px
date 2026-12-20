@@ -17,6 +17,8 @@ export async function updatePrefs(u: User, body: unknown) {
       bio: z.string().trim().max(180),
       countryCode: z.enum(regions).optional(),
       showBalancePublic: z.boolean(),
+      showWalletsPublic: z.boolean().optional(),
+      acceptChallenges: z.boolean().optional(),
       pinnedAchievements: z.array(z.string().max(60)).max(3),
       equippedFrameKey: z.string().max(48).nullable(),
     })
@@ -67,12 +69,20 @@ export async function profileBalance(value: string) {
   return total;
 }
 export type PublicBalance = Awaited<ReturnType<typeof profileBalance>>;
-export async function profileCard(value: string) {
+export async function profileCard(value: string, viewer?: User) {
   nameSchema.parse(value);
   const u = await db.user.findFirst({
     where: {
       usernameNormalized: value.toLowerCase(),
-      status: { in: ["ACTIVE", "VIP"] },
+      OR: [
+        { status: { in: ["ACTIVE", "VIP"] } },
+        {
+          status: "SHADOWBANNED",
+          ...(["ADMIN", "SUPER_ADMIN"].includes(viewer?.role ?? "")
+            ? {}
+            : { id: viewer?.id ?? "-" }),
+        },
+      ],
       isDemo: false,
     },
     select: {
@@ -141,7 +151,7 @@ export async function profileCard(value: string) {
     bio: u.bio,
     badges: u.badges,
     country: u.countryCode,
-    rank: best?.rankTierKey,
+    rank: u.showBalancePublic ? best?.rankTierKey : null,
     streak: u.streakLabel,
     wins: u.currentWinStreak,
     record: u.bestWinStreak,
@@ -157,7 +167,7 @@ export async function profileCard(value: string) {
     receipts: u.receipts.slice(0, 30).map((r) => ({
       slug: r.slug,
       timeframe: r.timeframe,
-      rank: r.hideUsd ? null : r.rankTierKey,
+      rank: !u.showBalancePublic || r.hideUsd ? null : r.rankTierKey,
     })),
     battles,
   };
@@ -274,7 +284,12 @@ export async function hall(last: boolean) {
     where: {
       weekKey: week(new Date(Date.now() - (last ? 604800000 : 0))),
       isHidden: false,
-      user: { isDemo: false, status: { in: ["ACTIVE", "VIP"] } },
+      user: {
+        isDemo: false,
+        showBalancePublic: true,
+        excludeFromLeaderboard: false,
+        status: { in: ["ACTIVE", "VIP"] },
+      },
       receipt: {
         isHidden: false,
         simulated: false,

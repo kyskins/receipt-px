@@ -2,6 +2,12 @@ import { catalog } from "./catalog";
 import { db, asJson } from "../lib/db";
 import { defaults, features } from "../lib/model";
 async function seed() {
+  await db.bandEmote.createMany({
+    data: "BAND FIRE SKULL CLOWN GOAT CROWN POPCORN DIAMOND ICE BROKE SWORDS ROCKET"
+      .split(" ")
+      .map((key) => ({ key, label: key })),
+    skipDuplicates: true,
+  });
   if (!(await db.siteSetting.findUnique({ where: { key: "catalog.v3" } }))) {
     await catalog();
     await db.siteSetting.upsert({

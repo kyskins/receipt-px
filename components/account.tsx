@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { useState, useEffect } from "react";
 import { PortfolioPanel } from "./portfolio";
-import { api, useAction, useApp, useData } from "./shell";
+import { VerifiedBalance } from "./stakes";
+import { CopyText, api, useAction, useApp, useData } from "./shell";
 import { Avatar, Flag, Tabs } from "./ui/pixel";
 import { State } from "./ui";
 import { Cabinet, CombinedBalance } from "./achievements";
@@ -18,7 +19,7 @@ export function Sound() {
     [vol, level] = useState(0.3),
     [open, show] = useState(false);
   useEffect(() => {
-    const a = me?.sfxEnabled ?? localStorage.getItem("px-sound") !== "0",
+    const a = me?.sfxEnabled ?? localStorage.getItem("px-sound") === "1",
       n = me?.sfxVolume ?? Number(localStorage.getItem("px-volume") ?? 0.3);
     toggle(a);
     level(n);
@@ -219,6 +220,37 @@ export function WalletSelector({
     </>
   );
 }
+function Suggested() {
+  const { link, t } = useApp(),
+    [list, set] = useState<string[]>(),
+    { busy, run } = useAction();
+  return (
+    <div className="box stack">
+      <button
+        disabled={busy}
+        onClick={() => void run<string[]>("wallets/suggest", {}, set)}
+      >
+        {t("Найти связанные адреса", "Find related addresses")}
+      </button>
+      {list && (
+        <p>
+          {list.length
+            ? t(
+                "Это только подсказки. Переключите счёт и подтвердите подписью свой адрес.",
+                "Suggestions only. Switch accounts and sign only for an address you own.",
+              )
+            : t("Подсказок нет", "No suggestions")}
+        </p>
+      )}
+      {list?.map((k) => (
+        <code key={k}>{k}</code>
+      ))}
+      <button onClick={link}>
+        + {t("Ещё кошелёк", "Link another wallet")}
+      </button>
+    </div>
+  );
+}
 export function Account({ u }: { u: Profile }) {
   const { t } = useApp(),
     { run, busy } = useAction(),
@@ -244,7 +276,9 @@ export function Account({ u }: { u: Profile }) {
     <>
       <section className="split tight">
         <div className="stack">
+          <VerifiedBalance />
           <PortfolioPanel />
+          <Suggested />
           <div className="box stack">
             <h2>{t("Чек SOL", "SOL receipt")}</h2>
             <WalletSelector all={all} setAll={mode} select={select} />
@@ -297,6 +331,8 @@ export function Account({ u }: { u: Profile }) {
             equippedFrameKey: f.get("frame") || null,
             pinnedAchievements: pins,
             showBalancePublic: f.has("show"),
+            showWalletsPublic: f.has("addresses"),
+            acceptChallenges: f.has("challenges"),
           });
         }}
       >
@@ -347,9 +383,28 @@ export function Account({ u }: { u: Profile }) {
             name="show"
           />{" "}
           {t(
-            "Показывать сумму в USD по подтверждённым адресам в профиле. Адреса скрыты.",
-            "Show only my verified USD total on my profile. Wallet addresses stay private.",
+            "Показывать суммы USD и USDT в профиле.",
+            "Show verified USD and USDT totals on my profile.",
           )}
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            name="addresses"
+            defaultChecked={u.showWalletsPublic}
+          />{" "}
+          {t(
+            "Публиковать адреса Solana и разрешить поиск по ним",
+            "Publish Solana addresses and allow wallet search",
+          )}
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            name="challenges"
+            defaultChecked={u.acceptChallenges}
+          />{" "}
+          {t("Принимать вызовы", "Accept challenges")}
         </label>
         <button disabled={busy}>
           {t("Сохранить витрину", "Save showcase")}
@@ -359,9 +414,34 @@ export function Account({ u }: { u: Profile }) {
   );
 }
 export function UserCard({ handle }: { handle: string }) {
-  const { t } = useApp(),
-    q = useData<PublicProfile>("users/" + encodeURIComponent(handle), true),
+  const { t, me, login } = useApp(),
+    { run, busy } = useAction(),
+    [tab, select] = useState("Overview"),
+    q = useData<
+      PublicProfile & {
+        banned?: boolean;
+        owner: boolean;
+        verified: boolean;
+        followers: number;
+        followed: boolean;
+        challenge: boolean;
+        position: number | null;
+        usdt: number | null;
+        roi?: number;
+        win?: number;
+        publicKeys: boolean;
+        addresses?: string[];
+        profit?: { network: string; value: number }[];
+        replays: { slug: string; network: string; mode: string }[];
+      }
+    >("u/" + encodeURIComponent(handle), true),
     u = q.data;
+  if (u?.banned)
+    return (
+      <main className="wrap page">
+        <h1>{t("Аккаунт заблокирован", "Account blocked")}</h1>
+      </main>
+    );
   return (
     <main className="wrap page stack">
       <State loading={q.isLoading} error={q.error} retry={q.refetch} />
@@ -395,9 +475,110 @@ export function UserCard({ handle }: { handle: string }) {
             </div>
             {u.showBalance && <CombinedBalance handle={handle} />}
           </div>
-          <Cabinet user={u} />
-          <div className="split tight">
+          <div className="row">
+            {u.verified && <span className="tag">VERIFIED</span>}
+            {!u.owner && (
+              <button
+                disabled={busy}
+                onClick={() =>
+                  me
+                    ? void run("u/" + handle + "/follow", {
+                        follow: !u.followed,
+                      })
+                    : login()
+                }
+              >
+                {u.followed
+                  ? t("Отписаться", "Unfollow")
+                  : t("Подписаться", "Follow")}{" "}
+                · {u.followers}
+              </button>
+            )}
+            {!u.owner && u.challenge && (
+              <Link
+                className="btn primary"
+                href={"/stakes?invite=" + encodeURIComponent(handle)}
+              >
+                Band4Band ↗
+              </Link>
+            )}
+            <CopyText
+              label={t("Ссылка", "Copy link")}
+              text={typeof window === "undefined" ? "" : location.href}
+            />
+            <a href={"/api/og/profile/" + handle}>PNG ↗</a>
+          </div>
+          <Tabs
+            items={[
+              "Overview",
+              "Receipts",
+              "Battles",
+              ...(u.addresses ? ["Wallets"] : []),
+              "Achievements",
+            ]}
+            value={tab}
+            set={select}
+            label={(v) =>
+              t(
+                (
+                  {
+                    Overview: "Обзор",
+                    Receipts: "Чеки",
+                    Battles: "Матчи",
+                    Wallets: "Кошельки",
+                    Achievements: "Достижения",
+                  } as Record<string, string>
+                )[v],
+                v,
+              )
+            }
+          />
+          {tab === "Overview" && (
             <section className="box stack">
+              <small>SOLANA · {u.position ? "#" + u.position : "—"}</small>
+              <strong className="pxNumber">
+                {u.showBalance
+                  ? (u.usdt?.toLocaleString("en-US", {
+                      maximumFractionDigits: 2,
+                    }) ?? "—") + " USDT"
+                  : t("СКРЫТО", "HIDDEN")}
+              </strong>
+              <div className="row">
+                <span>ROI 30d · {u.roi == null ? "—" : pct(u.roi)}</span>
+                <span>
+                  Win rate · {u.win == null ? "—" : u.win.toFixed(1) + "%"}
+                </span>
+              </div>
+              {u.profit?.map((p) => (
+                <small key={p.network}>
+                  {p.network} · P&L {p.value.toFixed(2)}{" "}
+                  {p.network === "SANDBOX" ? "TEST" : "USD"}
+                </small>
+              ))}
+            </section>
+          )}
+          {tab === "Wallets" && (
+            <div className="box stack">
+              <b>{u.publicKeys ? "PUBLIC" : "PRIVATE"}</b>
+              {u.addresses?.map((a) => (
+                <code key={a}>{a}</code>
+              ))}
+            </div>
+          )}
+          {["Overview", "Achievements"].includes(tab) && <Cabinet user={u} />}
+          <div
+            className="split tight"
+            style={{
+              display: ["Overview", "Receipts", "Battles"].includes(tab)
+                ? "grid"
+                : "none",
+              gridTemplateColumns: tab === "Overview" ? undefined : "1fr",
+            }}
+          >
+            <section
+              style={{ display: tab === "Battles" ? "none" : undefined }}
+              className="box stack"
+            >
               <h2>{t("Чеки", "Receipts")}</h2>
               {u.receipts.map((r) => (
                 <Link key={r.slug} href={"/r/" + r.slug}>
@@ -406,14 +587,22 @@ export function UserCard({ handle }: { handle: string }) {
               ))}
               {!u.receipts.length && <p>No verified prints yet.</p>}
             </section>
-            <section className="box stack">
+            <section
+              style={{ display: tab === "Receipts" ? "none" : undefined }}
+              className="box stack"
+            >
               <h2>{t("Дуэли", "Battles")}</h2>
+              {u.replays.map((b) => (
+                <Link key={b.slug} href={"/b4b/" + b.slug}>
+                  {b.network} / {b.mode} · Replay ↗
+                </Link>
+              ))}
               {u.battles.map((b) => (
                 <Link key={b.slug} href={"/battles/" + b.slug}>
                   {b.scoreA} VS {b.scoreB} ↗
                 </Link>
               ))}
-              {!u.battles.length && <p>No battles yet.</p>}
+              {!u.replays.length && !u.battles.length && <p>No battles yet.</p>}
             </section>
           </div>
         </>

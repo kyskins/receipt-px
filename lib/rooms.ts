@@ -20,6 +20,14 @@ import { publicName } from "./game-config";
 const member = {
   include: { squadMember: { select: { squad: { select: { tag: true } } } } },
 } as const;
+import { compare } from "./live";
+import { createHmac } from "node:crypto";
+import { env } from "./env";
+const arenaSlug = (code: string) =>
+  createHmac("sha256", env().SESSION_SECRET)
+    .update("watch:" + code)
+    .digest("hex")
+    .slice(0, 32);
 const include = { host: member, rival: member } as const;
 type Entry = Prisma.LiveRoomGetPayload<{ include: typeof include }>;
 const codeSchema = z.string().regex(roomPattern);
@@ -50,6 +58,7 @@ function view(r: Entry, u: User): Room {
     currency: r.currency === "USD" ? "USD" : "SOL",
     code: r.code,
     state: r.state,
+    show: known && r.startsAt ? arenaSlug(r.code) : undefined,
     side,
     players: [
       known
@@ -140,7 +149,7 @@ async function advance(r: Entry) {
         lamports: [snap.lamports[0], snap.lamports[1]],
       };
     }
-    await db.liveRoom.updateMany({
+    const changed = await db.liveRoom.updateMany({
       where: {
         code: r.code,
         revision: r.revision + 1,
@@ -160,6 +169,13 @@ async function advance(r: Entry) {
         revision: { increment: 1 },
       },
     });
+    if (changed.count && final) {
+      const winner = compare(sample).winner;
+      await db.bandBattle.updateMany({
+        where: { roomCode: r.code },
+        data: { result: winner === null ? "Draw" : winner ? "B" : "A" },
+      });
+    }
   } catch (e) {
     await db.liveRoom.updateMany({
       where: { code: r.code, revision: r.revision + 1 },
@@ -288,6 +304,24 @@ export async function manageRoom(body: unknown, req: NextRequest, p: Policy) {
       rivalReady = r.rivalReady || side === 1;
     if (!hostReady || !rivalReady) return update({ hostReady, rivalReady });
     const start = Date.now() + 5000;
+    const empty = {
+      stack: null,
+      top: null,
+      exSol: null,
+      trades: 0,
+      accuracy: null,
+    };
+    await t.bandBattle.create({
+      data: {
+        slug: arenaSlug(r.code),
+        roomCode: r.code,
+        labelA: "Player A",
+        labelB: "Player B",
+        metrics: [empty, empty],
+        hideUsd: true,
+        startsAt: new Date(start + roundLength - 19500),
+      },
+    });
     return update({
       hostReady,
       rivalReady,

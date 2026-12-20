@@ -23,7 +23,7 @@ export async function practice() {
     const tag = ["MINT", "ASH"][side],
       handle = ["MintCircuit", "AshFoundry"][side],
       users = [];
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 10; i++) {
       const username = tag + "_PX0" + (i + 1),
         usernameNormalized = username.toLowerCase(),
         walletAddress = bs58.encode(nacl.sign.keyPair().publicKey);
@@ -56,11 +56,34 @@ export async function practice() {
       if (!u.tags.includes("LOCAL_PRACTICE"))
         throw Error("Reserved test name in use");
       users.push(u);
-      const badges = ["FIRST_PRINT", ...(i===0?["MULTI_WALLET"]:[]), ...(i===5?["GOAT_UNLOCKED","SPREE_3","GIANT_SLAYER","CROWD_FAVORITE"]:[])];
-      await db.userAchievement.createMany({data:badges.map(achievementKey=>({userId:u.id,achievementKey})), skipDuplicates:true});
-      if (i===5) await db.user.update({where:{id:u.id},data:{pinnedAchievements:["GOAT_UNLOCKED"]}});
-      const row = rankDefaults[[1, 2, 3, 4, 5, 6, 2][i]],
+      const badges = [
+        "FIRST_PRINT",
+        ...(i === 0 ? ["MULTI_WALLET"] : []),
+        ...(i === 5
+          ? ["GOAT_UNLOCKED", "SPREE_3", "GIANT_SLAYER", "CROWD_FAVORITE"]
+          : []),
+      ];
+      await db.userAchievement.createMany({
+        data: badges.map((achievementKey) => ({
+          userId: u.id,
+          achievementKey,
+        })),
+        skipDuplicates: true,
+      });
+      if (i === 5)
+        await db.user.update({
+          where: { id: u.id },
+          data: { pinnedAchievements: ["GOAT_UNLOCKED"] },
+        });
+      const row = rankDefaults[[1, 2, 3, 4, 5, 6, 2, 0, 4, 3][i]],
         value = row.minUsd + 10;
+      await db.user.update({
+        where: { id: u.id },
+        data: {
+          cachedBalanceUsdt: value + i * 2 + side,
+          cachedBalanceAt: new Date(),
+        },
+      });
       const m = {
         ...mock(u.walletAddress, "30d"),
         source: "Local practice",
@@ -133,6 +156,59 @@ export async function practice() {
       });
     }
     teams.push(s);
+  }
+  for (const i of [0, 1]) {
+    const a = await db.user.findUniqueOrThrow({
+        where: { id: teams[i].createdByUserId },
+      }),
+      b = await db.user.findUniqueOrThrow({
+        where: { id: teams[1 - i].createdByUserId },
+      });
+    const matchCode = "practice-arena-" + i;
+    const { createHash } = await import("node:crypto");
+    await db.stakedMatch.upsert({
+      where: { matchCode },
+      update: {},
+      create: {
+        matchCode,
+        seedHex: createHash("sha256")
+          .update("b4b:" + matchCode)
+          .digest("hex"),
+        mode: i ? "ROI_DUEL" : "STACK_BRACKET",
+        status: "RESOLVED",
+        network: "SANDBOX",
+        outcome: "Draw",
+        creatorId: a.id,
+        opponentId: b.id,
+        creatorWallet: a.walletAddress,
+        opponentWallet: b.walletAddress,
+        stakeAmountRaw: "20000000",
+        feeBps: 0,
+        mint: "TEST_CREDIT",
+        rulesJson: { practice: true },
+        joinDeadline: new Date(Date.now() - 120000),
+        resolveDeadline: new Date(Date.now() + 120000),
+        endsAt: new Date(),
+        battle: {
+          create: {
+            slug: matchCode,
+            startsAt: new Date(Date.now() - 60000),
+            labelA: a.username!,
+            labelB: b.username!,
+            demo: true,
+            hideUsd: false,
+            result: "Draw",
+            metrics: [a, b].map((u) => ({
+              stack: Number(u.cachedBalanceUsdt),
+              top: 10,
+              trades: 14,
+              accuracy: 50,
+              exSol: 0,
+            })),
+          },
+        },
+      },
+    });
   }
   const prior = await db.squadWar.findFirst({
     where: {

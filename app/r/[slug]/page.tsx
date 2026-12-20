@@ -22,7 +22,7 @@ export async function generateMetadata({ params }: Props) {
 }
 export default async function Page({ params }: Props) {
   const { slug } = await params;
-  const slip = await receipt(slug, true).catch(async (e) => {
+  const slip = await receipt(slug).catch(async (e) => {
     if (e instanceof Fault && e.status === 404) {
       const archived = await db.receipt.findFirst({
         where: { slug, simulated: true, isHidden: false },

@@ -13,3 +13,8 @@ node_modules
 *.bak
 *.age
 backups/
+
+**/target
+.anchor
+**/*-keypair.json
+programs

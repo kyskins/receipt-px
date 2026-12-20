@@ -9,7 +9,7 @@ export async function walletChange(
   actor?: string,
   reason?: string,
 ) {
-  if (op === "unlink") await assertEditable(t, userId);
+  if (op === "unlink" || op === "primary") await assertEditable(t, userId);
   if (op === "block")
     await t.liveRoom.updateMany({
       where: {
@@ -121,6 +121,10 @@ export async function walletChange(
       });
     }
   }
+  await t.user.update({
+    where: { id: userId },
+    data: { cachedBalanceAt: null, cachedBalanceUsdt: null },
+  });
   if (op === "unlink") {
     await t.linkedWallet.delete({ where: { id: current.id } });
     await t.session.updateMany({
@@ -155,6 +159,16 @@ export async function assertAllowedWallets(t: Tx, addresses: string[]) {
 }
 
 export async function assertEditable(t: Tx, userId: string) {
+  if (
+    await t.stakedMatch.count({
+      where: {
+        status: { in: ["PENDING", "OPEN", "JOINING", "FUNDED", "DISPUTED"] },
+        resolveDeadline: { gt: new Date() },
+        OR: [{ creatorId: userId }, { opponentId: userId }],
+      },
+    })
+  )
+    throw new Fault("Finish the current stake first", 409);
   if (
     await t.liveRoom.count({
       where: {

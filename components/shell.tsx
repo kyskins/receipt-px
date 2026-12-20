@@ -411,6 +411,8 @@ function Frame({
     <>
       {[
         ["Band4Band", "/band4band"],
+        [t("Эфир", "Watch"), "/watch"],
+        [t("Ставки", "Stakes"), "/stakes"],
         [t("Чеки", "Receipts"), "/receipt"],
         [t("Сквады", "Squads"), "/squads"],
         [t("Зал", "Hall"), "/hall"],
@@ -601,8 +603,8 @@ function Frame({
           </div>
           <p>
             {t(
-              "Аналитика для справки. Не является финансовой рекомендацией. Баттлы бесплатные, без ставок и депозитов.",
-              "For information only. This is not financial advice. Battles are free and award points only. No bets or deposits.",
+              "Аналитика для справки. Не является финансовой рекомендацией. Sandbox использует тестовые кредиты. Devnet работает с тестовыми токенами.",
+              "For information only. This is not financial advice. Sandbox uses test credits. Devnet uses test tokens.",
             )}
           </p>
         </div>

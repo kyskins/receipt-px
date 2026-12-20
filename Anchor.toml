@@ -1,0 +1,13 @@
+[toolchain]
+anchor_version = "0.32.1"
+[programs.localnet]
+b4b_escrow = "6CMvuQ1UEHcXTWgdWPMr3iprZ1wwjGN12eGGa8KRacaQ"
+[programs.devnet]
+b4b_escrow = "6CMvuQ1UEHcXTWgdWPMr3iprZ1wwjGN12eGGa8KRacaQ"
+[provider]
+cluster = "localnet"
+wallet = "~/.config/solana/id.json"
+[scripts]
+test = "npm --prefix programs/b4b-escrow test"
+[test]
+upgradeable = true

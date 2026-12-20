@@ -82,6 +82,9 @@ const commands = z.discriminatedUnion("op", [
   }),
 ]);
 export const access: Record<string, Role> = {
+  stakes: "ADMIN",
+  b4b: "ADMIN",
+  leaderboard: "ADMIN",
   squads: "ADMIN",
   wars: "ADMIN",
   usernames: "ADMIN",

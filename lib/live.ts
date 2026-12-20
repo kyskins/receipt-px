@@ -29,6 +29,7 @@ export type Member = {
 };
 export type Sample = Pair | { cents: [string, string]; time: string };
 export type Room = {
+  show?: string;
   currency: "SOL" | "USD";
   code: string;
   state:

@@ -10,6 +10,7 @@ let nextMaintenance = 0;
 async function maintain() {
   if (Date.now() < nextMaintenance) return;
   nextMaintenance = Date.now() + 60000;
+  await (await import("./leaderboard")).refreshBoard(db, false);
   const members = await db.squadMember.findMany({
     where: {
       joinedAt: { lte: new Date(Date.now() - 30 * 86400000) },
@@ -50,6 +51,11 @@ export async function finishDue() {
   if (g.pxRunning) return;
   g.pxRunning = true;
   try {
+    await (
+      await import("./stakes/service")
+    )
+      .tickStakes()
+      .catch(() => console.warn("Stake worker unavailable"));
     const p = await policy();
     if (p.flags.maintenance) return;
     if (p.flags.battles) await tickRooms();

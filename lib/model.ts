@@ -163,6 +163,7 @@ export type Slip = {
   hideDust: boolean;
 };
 export type Match = {
+  arena?: string;
   names?: Record<string, string>;
   slug: string;
   title: string | null;

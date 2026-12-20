@@ -40,6 +40,15 @@ const schema = z
     JUPITER_API_KEY: optional,
     BIRDEYE_API_KEY: optional,
     HELIUS_API_KEY: optional,
+    STAKES_PROGRAM_ID: optional.pipe(walletAddress.optional()),
+    STAKES_MAINNET_ENABLED: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((s) => s === "true"),
+    TREASURY_WALLET: optional.pipe(walletAddress.optional()),
+    RESOLVER_PUBKEY: optional.pipe(walletAddress.optional()),
+    RESOLVER_SECRET_KEY: optional,
+    DEVNET_USDC_MINT: optional.pipe(walletAddress.optional()),
     SOLANA_TRACKER_API_KEY: optional,
     TRUST_PROXY: z
       .enum(["none", "cloudflare", "vercel", "nginx"])

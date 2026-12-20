@@ -205,6 +205,10 @@ export async function auth(req: NextRequest, path: string, body: unknown) {
           409,
         );
       const count = await ensureCapacity(t, live.userId, live.user.tier);
+      await t.user.update({
+        where: { id: live.userId },
+        data: { cachedBalanceAt: null, cachedBalanceUsdt: null },
+      });
       await t.portfolioAddress.deleteMany({
         where: {
           userId: live.userId,

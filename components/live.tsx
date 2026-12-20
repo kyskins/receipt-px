@@ -89,7 +89,17 @@ export function Lobby({ join }: { join: boolean }) {
     router = useRouter();
   return (
     <main className="wrap page stack livePage">
-      <Badge />
+      <div className="between">
+        <Badge />
+        <div className="row">
+          <Link className="btn" href="/watch">
+            Watch ↗
+          </Link>
+          <Link className="btn" href="/stakes">
+            Stakes ↗
+          </Link>
+        </div>
+      </div>
       <h1>Band4Band</h1>
       <div className="split tight">
         <div className="box stack">
@@ -288,6 +298,11 @@ export function LiveRound({ code, origin }: { code: string; origin: string }) {
   return (
     <main className="wrap page stack livePage">
       <Badge />
+      {r?.show && (
+        <Link className="btn" href={"/b4b/" + r.show}>
+          Anonymous arena ↗
+        </Link>
+      )}
       <div className="between">
         <h1>Band4Band</h1>
         <Link className="link" href="/band4band">

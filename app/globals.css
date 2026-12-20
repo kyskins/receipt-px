@@ -2135,23 +2135,591 @@ svg,
   margin: 8px 0;
 }
 
-.portfolio { min-width: 0; font-variant-numeric:tabular-nums }
-.portfolioList { max-height: 32rem; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin }
-.portfolioRow { padding:16px 0; border-top:1px dashed var(--line); display:grid; gap:8px; grid-template-columns:minmax(0,1fr) }
-.portfolioRow strong { font: 16px var(--mono) }
-.portfolioRow button { min-height:32px; padding:6px 10px; font-size:13px }
-.portfolio summary { cursor:pointer; font:13px/1.6 var(--mono); padding:6px 0; overflow-wrap:anywhere }
-.portfolio summary:hover { color:var(--accent) }
-.portfolio details[open] > summary { margin-bottom:8px; color:var(--accent) }
-.portfolio code,.portfolio pre { display:block; white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.6 var(--mono); padding:12px; background:var(--bg); margin-bottom:8px }
-.portfolioRow details .mono { font-size:13px; padding-block:4px; overflow-wrap:anywhere }
-.portfolioAdd { border:1px solid var(--line); padding:8px 16px; background:var(--bg) }
-.portfolioAdd input,.portfolioAdd select {min-width:0;width:100%}
-.walletChoices {
- max-height: min(30svh,20rem);
- overflow:auto;
- overscroll-behavior:contain;
- scrollbar-width:thin;
- gap:8px;
+.portfolio {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
 }
-.walletChoices .accountChoice { flex-shrink:0; }
+.portfolioList {
+  max-height: 32rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.portfolioRow {
+  padding: 16px 0;
+  border-top: 1px dashed var(--line);
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.portfolioRow strong {
+  font: 16px var(--mono);
+}
+.portfolioRow button {
+  min-height: 32px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+.portfolio summary {
+  cursor: pointer;
+  font: 13px/1.6 var(--mono);
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+.portfolio summary:hover {
+  color: var(--accent);
+}
+.portfolio details[open] > summary {
+  margin-bottom: 8px;
+  color: var(--accent);
+}
+.portfolio code,
+.portfolio pre {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12px/1.6 var(--mono);
+  padding: 12px;
+  background: var(--bg);
+  margin-bottom: 8px;
+}
+.portfolioRow details .mono {
+  font-size: 13px;
+  padding-block: 4px;
+  overflow-wrap: anywhere;
+}
+.portfolioAdd {
+  border: 1px solid var(--line);
+  padding: 8px 16px;
+  background: var(--bg);
+}
+.portfolioAdd input,
+.portfolioAdd select {
+  min-width: 0;
+  width: 100%;
+}
+.walletChoices {
+  max-height: min(30svh, 20rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  gap: 8px;
+}
+.walletChoices .accountChoice {
+  flex-shrink: 0;
+}
+
+/* Band4Band broadcast */
+.pixel-art {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+svg.pixel-icon,
+.tvFighter svg,
+.avatar {
+  shape-rendering: crispEdges;
+}
+.pxNumber {
+  font: 48px/1 Tiny;
+  letter-spacing: -0.025em;
+}
+.stadium {
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  color: #f6f4ec;
+  background:
+    radial-gradient(#33382e 1px, transparent 1px) 0 0 / 5px 5px,
+    #0b0c0e;
+  border: 1px solid var(--line);
+  box-shadow: 4px 4px var(--hard);
+  padding: 32px;
+  font-family: var(--mono);
+}
+.stadium::before,
+.stadium::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+}
+.stadium::before {
+  background:
+    linear-gradient(90deg, transparent 49.6%, #c8ff3e33 50%, transparent 50.4%),
+    repeating-linear-gradient(0deg, #bdf86516 0 1px, transparent 1px 20px),
+    repeating-linear-gradient(90deg, #bdf86516 0 1px, transparent 1px 42px);
+  transform: perspective(170px) rotateX(50deg) scale(1.3);
+  transform-origin: bottom;
+  top: 35%;
+}
+.stadium::after {
+  border: 8px solid #c8ff3e;
+  clip-path: polygon(
+    0 0,
+    32px 0,
+    32px 8px,
+    8px 8px,
+    8px 32px,
+    0 32px,
+    0 0,
+    100% 100%,
+    calc(100% - 32px) 100%,
+    calc(100% - 32px) calc(100% - 8px),
+    calc(100% - 8px) calc(100% - 8px),
+    calc(100% - 8px) calc(100% - 32px),
+    100% calc(100% - 32px),
+    100% 100%
+  );
+}
+.posterTv {
+  display: grid;
+  min-height: 296px;
+  gap: 24px;
+  align-content: center;
+  padding: clamp(24px, 6vw, 80px);
+  transition: transform 0.2s var(--ease);
+}
+.posterTv:hover,
+.tvListing:hover {
+  transform: translate(-2px, -2px);
+  border-color: var(--accent);
+}
+.posterTv strong {
+  font: 64px/0.97 Tiny;
+  max-width: 26ch;
+}
+.posterTv span,
+.stadium small {
+  color: #c8ff3e;
+}
+.arenaGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  align-items: start;
+  gap: 24px;
+}
+.arenaGrid > * {
+  min-width: 0;
+}
+.tvRing {
+  height: clamp(360px, 36vw, 540px);
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.tvFighters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12%;
+  flex: 1;
+  min-height: 0;
+  --team: #c8ff3e;
+}
+.tvFighter {
+  display: flex;
+  flex-direction: column;
+  text-align: center;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.tvFighter > b {
+  width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tvFighter:last-child {
+  --team: #8ccafa;
+}
+.tvFighter strong {
+  font: 24px/1 Tiny;
+  color: var(--team);
+}
+.health,
+.hype {
+  width: 100%;
+  height: 12px;
+  background: #32383a;
+  transform: skewX(-15deg);
+  overflow: hidden;
+}
+.health i,
+.hype i {
+  display: block;
+  height: 100%;
+  background: repeating-linear-gradient(
+    90deg,
+    var(--team) 0 12px,
+    transparent 12px 15px
+  );
+  transition: width 0.36s steps(8);
+}
+.tvFighter:last-child .health i {
+  float: right;
+}
+.hype {
+  --team: #c8ff3e;
+  background: #6099ca;
+  height: 7px;
+  width: 99%;
+}
+.moneyStack {
+  position: relative;
+  width: 48%;
+  margin-top: auto;
+  box-shadow: 5px 5px #060606;
+  border-inline: 4px solid var(--team);
+  background:
+    linear-gradient(90deg, transparent 40%, #f6f4ec 40% 60%, transparent 60%),
+    repeating-linear-gradient(to top, var(--team) 0 7px, #111 7px 10px);
+  transform-origin: bottom;
+  animation: stackUp 0.75s steps(8) both;
+}
+.moneyStack .avatar {
+  position: absolute;
+  top: -52px;
+  left: calc(50% - 24px);
+  width: 48px;
+  height: 48px;
+  border: 2px solid var(--team);
+}
+.defeated .moneyStack {
+  animation: knocked 0.55s steps(6) forwards;
+}
+.ko,
+.combo,
+.flying {
+  position: absolute;
+  pointer-events: none;
+  font: 48px/0.95 Tiny;
+  text-align: center;
+  color: #141414;
+  background: #facc15;
+  padding: 8px;
+  left: 50%;
+  top: 45%;
+  transform: translate(-50%, -50%) rotate(-5deg);
+  box-shadow: 5px 5px #080808;
+  animation: stampTv 0.3s steps(4) both;
+}
+.ko small {
+  display: block;
+  color: inherit;
+  font: 16px/1.2 Mono;
+}
+.combo {
+  top: 28%;
+  font-size: 24px;
+}
+.flying {
+  background: #f6f4ec;
+  top: auto;
+  bottom: 5%;
+  padding: 4px;
+  font-size: 16px;
+  animation: sailTv 2s steps(30) forwards;
+}
+.chatPanel {
+  min-width: 0;
+}
+.tvChat {
+  display: flex;
+  flex-flow: column;
+  height: 320px;
+  gap: 10px;
+  overflow: auto;
+  font: 14px/1.5 Mono;
+}
+.tvChat p {
+  margin: 0;
+  color: var(--text);
+}
+.tvChat b {
+  color: var(--accent);
+}
+.tvScroll {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow: auto;
+  gap: 8px;
+  padding: 3px 4px 9px;
+  scroll-snap-type: x proximity;
+}
+.tvScroll button {
+  flex-shrink: 0;
+  scroll-snap-align: start;
+  font: 16px Tiny;
+}
+.peaks {
+  display: flex;
+  align-items: end;
+  gap: 4px;
+}
+.peaks i {
+  flex: 1;
+  background: var(--accent);
+}
+.adminFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 232px), 1fr));
+  gap: 16px;
+}
+.admin pre {
+  max-width: 100%;
+  overflow: auto;
+}
+.boardLine {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) minmax(120px, 40%);
+  gap: 12px;
+  align-items: center;
+  text-align: left;
+  box-shadow: none;
+  background: var(--surface);
+  font: 15px/1.45 Mono;
+  border-bottom: 1px solid var(--line);
+  padding: 16px;
+}
+.boardLine > b {
+  font: 24px Tiny;
+  text-align: center;
+}
+.boardLine:nth-child(1) > b,
+.boardLine:nth-child(2) > b,
+.boardLine:nth-child(3) > b {
+  background: #facc15;
+  color: #111;
+  clip-path: var(--step);
+}
+.boardLine:nth-child(2) > b {
+  background: #c9ced7;
+}
+.boardLine:nth-child(3) > b {
+  background: #db925d;
+}
+.boardLine:hover {
+  background: var(--pop);
+}
+.boardLine > div {
+  text-align: right;
+}
+.boardLine small {
+  display: block;
+  font-size: 12px;
+}
+.boardLine.yours {
+  border-left: 4px solid var(--accent);
+}
+.myPlace {
+  position: sticky;
+  bottom: 12px;
+  box-shadow: 4px 4px var(--hard);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+@keyframes stackUp {
+  from {
+    transform: scaleY(0.1);
+  }
+}
+@keyframes knocked {
+  to {
+    transform: translateY(20px) rotate(12deg) scaleY(0.14);
+    opacity: 0.25;
+  }
+}
+@keyframes sailTv {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-260px) rotate(-10deg);
+    opacity: 0;
+  }
+}
+@keyframes stampTv {
+  from {
+    opacity: 0;
+    scale: 1.5;
+  }
+}
+@media (min-width: 1025px) {
+  .bar nav {
+    gap: 14px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 1290px) {
+  .bar nav {
+    display: none;
+  }
+  .bar .mobile {
+    display: flex;
+  }
+}
+@media (max-width: 950px) {
+  .arenaGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tvChat {
+    height: 200px;
+  }
+}
+@media (max-width: 620px) {
+  .tvRing {
+    height: auto;
+    aspect-ratio: 4/3;
+    min-height: 240px;
+    padding: 16px;
+    gap: 8px;
+    font-size: 12px;
+  }
+  .tvFighter strong {
+    font-size: 16px;
+  }
+  .moneyStack .avatar {
+    width: 32px;
+    height: 32px;
+    top: -36px;
+    left: calc(50% - 16px);
+  }
+  .tvFighter {
+    gap: 4px;
+  }
+  .tvFighters {
+    gap: 8%;
+  }
+  .posterTv strong,
+  .ko {
+    font-size: 32px;
+  }
+  .pxNumber {
+    font-size: 32px;
+  }
+  .boardLine {
+    padding: 12px 6px;
+    gap: 6px;
+    grid-template-columns: 40px 1fr 38%;
+    font-size: 12px;
+  }
+  .boardLine > b {
+    font-size: 16px;
+  }
+  .arenaGrid .box {
+    padding: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flying,
+  .ko,
+  .moneyStack,
+  .combo,
+  .defeated .moneyStack {
+    animation: none;
+  }
+  .health i,
+  .hype i {
+    transition: none;
+  }
+}
+
+.tvFighters {
+  grid-template-rows: minmax(0, 1fr);
+}
+.tvFighter {
+  min-height: 0;
+}
+.tvFighter .health {
+  min-height: 9px;
+}
+.tvFighter .moneyStack {
+  min-height: 16px;
+}
+.tvFighter .avatar {
+  aspect-ratio: 1;
+}
+.accuracyShots {
+  display: flex;
+  gap: 3px;
+}
+.accuracyShots i {
+  width: 8px;
+  height: 8px;
+  animation: stackUp 0.22s steps(3) backwards;
+}
+.phase1 .moneyStack {
+  border-color: #facc15;
+}
+.phase3 .moneyStack {
+  filter: grayscale(1);
+}
+.ko.victory::after {
+  content: "";
+  position: absolute;
+  top: 40%;
+  left: 50%;
+  height: 6px;
+  width: 6px;
+  box-shadow:
+    38px -55px #fff,
+    72px 86px #facc15,
+    -82px -126px #facc15,
+    150px -72px #facc15,
+    -208px 33px #fff,
+    200px 52px #facc15,
+    -110px 94px #facc15,
+    84px -88px #facc15;
+  animation: sparkTv 1.4s steps(10) 2 both;
+}
+@keyframes sparkTv {
+  from {
+    scale: 0;
+  }
+  to {
+    scale: 1.4;
+    opacity: 0;
+  }
+}
+.hypeLabel {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 4px;
+  text-align: center;
+}
+.chatPanel form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+}
+.chatPanel form input {
+  min-width: 0;
+  width: 100%;
+}
+@media (max-width: 620px) {
+  .hypeLabel small {
+    font-size: 10px;
+  }
+  .tvRing {
+    gap: 8px;
+  }
+  .tvFighter .moneyStack {
+    max-height: 38%;
+  }
+  .ko {
+    font-size: 24px;
+    top: 55%;
+    max-width: 60%;
+  }
+  .ko small {
+    font-size: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .accuracyShots i,
+  .ko.victory::after {
+    animation: none;
+  }
+}

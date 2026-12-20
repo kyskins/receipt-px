@@ -564,6 +564,11 @@ export function Arena({ b, compact = false }: { b: Match; compact?: boolean }) {
           </>
         ) : (
           <>
+            {b.arena && (
+              <Link href={"/b4b/" + b.arena} className="btn">
+                Band4Band TV ↗
+              </Link>
+            )}
             {b.status === "FINISHED" && (
               <DownloadLink kind="battle" id={b.slug}>
                 {t("Скачать постер", "Download VS poster")}

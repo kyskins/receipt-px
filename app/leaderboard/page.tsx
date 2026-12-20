@@ -1,4 +1,4 @@
-import { Leaders } from "@/components/pages";
+import { Leaders } from "@/components/board";
 export default async function Page({
   searchParams,
 }: {

@@ -17,3 +17,8 @@ next-env.d.ts
 *.bak
 *.age
 backups/
+
+/target/
+**/target/
+.anchor/
+**/*-keypair.json

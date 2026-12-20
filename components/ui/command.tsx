@@ -27,7 +27,18 @@ export default function Palette({ close }: { close: () => void }) {
       !!me && me.role !== "USER" && term.length > 1 && term.length <= 100,
     gcTime: 0,
   });
+  const found = useQuery({
+    queryKey: ["profile-search", term],
+    queryFn: () =>
+      api<{ name: string; href: string }[]>(
+        "users/search?q=" + encodeURIComponent(term),
+      ),
+    enabled: term.length >= 2 && term.length <= 46,
+    gcTime: 0,
+  });
   const items = [
+    ["Watch · Band4Band TV", "/watch"],
+    ["Stakes", "/stakes"],
     ["Band4Band · Live SOL", "/band4band"],
     ["Print a receipt", "/receipt"],
     ["Squads · 5×5", "/squads"],
@@ -39,7 +50,8 @@ export default function Palette({ close }: { close: () => void }) {
     ["Docs", "/docs"],
   ];
   if (me && me.role !== "USER") items.push(["Admin", "/admin"]);
-  if (/^@?[a-zA-Z0-9_]{3,20}$/.test(q.trim())) {
+  for (const p of found.data ?? []) items.unshift([p.name, p.href]);
+  if (!found.data?.length && /^@?[a-zA-Z0-9_]{3,20}$/.test(q.trim())) {
     const handle = q.trim().replace(/^@/, "");
     items.unshift(["Profile @" + handle, "/u/" + handle]);
   }
@@ -70,7 +82,8 @@ export default function Palette({ close }: { close: () => void }) {
             .filter(
               ([v, h]) =>
                 v.toLowerCase().includes(q.trim().toLowerCase()) ||
-                h.startsWith("/admin/users/"),
+                h.startsWith("/admin/users/") ||
+                h.startsWith("/u/"),
             )
             .map(([v, h]) => (
               <Command.Item

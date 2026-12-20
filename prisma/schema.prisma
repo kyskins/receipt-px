@@ -24,6 +24,7 @@ enum Status {
 }
 
 enum Asset {
+  SANDBOX
   XP
   SCAN_CREDIT
   SQUAD_XP
@@ -62,6 +63,23 @@ enum TicketStatus {
 }
 
 model User {
+  acceptChallenges       Boolean           @default(true)
+  excludeFromLeaderboard Boolean           @default(false)
+  ageConfirmedAt         DateTime?
+  cachedBalanceUsdt      Decimal?          @db.Decimal(24, 6)
+  cachedBalanceAt        DateTime?
+  stakeWins              Int               @default(0)
+  stakeLosses            Int               @default(0)
+  stakeNetProfitUsd      Decimal           @default(0) @db.Decimal(24, 6)
+  sandboxCredits         Int               @default(100)
+  createdMatches         StakedMatch[]     @relation("stakeCreator")
+  joinedMatches          StakedMatch[]     @relation("stakeOpponent")
+  followers              UserFollow[]      @relation("followed")
+  following              UserFollow[]      @relation("follower")
+  bandMessages           BandChatMessage[]
+  bandCalls              BandPrediction[]
+  chatMute               BandChatMute?
+
   primaryWalletAddress  String?                     @unique // Синхронизируется с primary LinkedWallet для совместимости с V1
   username              String?
   usernameNormalized    String?                     @unique
@@ -69,7 +87,7 @@ model User {
   bio                   String?
   showWalletsPublic     Boolean                     @default(false)
   showBalancePublic     Boolean                     @default(true)
-  sfxEnabled            Boolean                     @default(true)
+  sfxEnabled            Boolean                     @default(false)
   currentWinStreak      Int                         @default(0)
   bestWinStreak         Int                         @default(0)
   streakLabel           String?
@@ -78,7 +96,7 @@ model User {
   activeSquadId         String? // Денормализовано; источник истины — SquadMember
   lastSquadLeftAt       DateTime?
   linkedWallets         LinkedWallet[]
-  portfolioAddresses PortfolioAddress[]
+  portfolioAddresses    PortfolioAddress[]
   ethereumWallets       EthereumWallet[]
   blockedWalletsCreated BlockedWallet[]             @relation("BlockedByUser")
   hallSubmissions       HallSubmission[]
@@ -443,7 +461,7 @@ enum RoomState {
 }
 
 model LiveRoom {
-  currency String @default("SOL")
+  currency    String  @default("SOL")
   hostWallet  String?
   rivalWallet String?
 
@@ -587,6 +605,7 @@ model EthereumWallet {
 }
 
 model LinkedWallet {
+  chain          String             @default("SOLANA")
   id             String             @id @default(cuid())
   userId         String
   walletAddress  String             @unique
@@ -980,12 +999,178 @@ model HookQueue {
 }
 
 model PortfolioAddress {
-  id String @id @default(cuid())
-  userId String
-  user User @relation(fields:[userId], references:[id], onDelete:Cascade)
-  chain String
-  address String
-  verified Boolean @default(false)
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chain     String
+  address   String
+  verified  Boolean  @default(false)
   createdAt DateTime @default(now())
-  @@unique([userId,chain,address])
+
+  @@unique([userId, chain, address])
+}
+
+enum StakeState {
+  PENDING
+  OPEN
+  JOINING
+  FUNDED
+  DISPUTED
+  RESOLVED
+  CANCELLED
+  TIMEOUT_REFUNDED
+}
+
+model StakedMatch {
+  id                  String        @id @default(cuid())
+  matchCode           String        @unique
+  seedHex             String        @unique
+  network             String
+  mode                String
+  status              StakeState    @default(PENDING)
+  creatorId           String
+  creator             User          @relation("stakeCreator", fields: [creatorId], references: [id])
+  opponentId          String?
+  opponent            User?         @relation("stakeOpponent", fields: [opponentId], references: [id])
+  expectedOpponent    String?
+  creatorWallet       String
+  opponentWallet      String?
+  stakeAmountRaw      String
+  mintDecimals        Int           @default(6)
+  mint                String
+  programId           String?
+  escrowPda           String?       @unique
+  vaultPda            String?       @unique
+  treasury            String?
+  resolverAuthority   String?
+  feeBps              Int
+  bracketMinUsdt      Float?
+  bracketMaxUsdt      Float?
+  rulesJson           Json
+  lockedValuationJson Json?
+  finalJson           Json?
+  outcome             String?
+  reason              String?
+  creatorDepositTx    String?       @unique
+  opponentDepositTx   String?       @unique
+  claimCreatorTx      String?       @unique
+  claimOpponentTx     String?       @unique
+  claimFeeTx          String?       @unique
+  timeoutRefundTx     String?       @unique
+  claimCreatorRaw     String        @default("0")
+  claimOpponentRaw    String        @default("0")
+  claimFeeRaw         String        @default("0")
+  joinDeadline        DateTime
+  resolveDeadline     DateTime
+  fundedAt            DateTime?
+  endsAt              DateTime?
+  createdAt           DateTime      @default(now())
+  revision            Int           @default(0)
+  events              EscrowEvent[]
+  battle              BandBattle?
+
+  @@index([status, endsAt])
+  @@index([creatorId])
+  @@index([opponentId])
+}
+
+model EscrowEvent {
+  id          String      @id @default(cuid())
+  matchId     String
+  match       StakedMatch @relation(fields: [matchId], references: [id])
+  txSignature String      @unique
+  action      String
+  createdAt   DateTime    @default(now())
+
+  @@unique([matchId, action])
+}
+
+model BandBattle {
+  slug        String             @id
+  stakeId     String?            @unique
+  stake       StakedMatch?       @relation(fields: [stakeId], references: [id])
+  roomCode    String?            @unique
+  labelA      String
+  labelB      String
+  metrics     Json
+  startsAt    DateTime
+  result      String?
+  hideUsd     Boolean            @default(true)
+  demo        Boolean            @default(false)
+  chats       BandChatMessage[]
+  reactions   BandReactionStat[]
+  predictions BandPrediction[]
+
+  @@index([startsAt])
+}
+
+model BandEmote {
+  key     String  @id
+  label   String
+  enabled Boolean @default(true)
+}
+
+model BandReactionStat {
+  slug   String
+  battle BandBattle @relation(fields: [slug], references: [slug])
+  second Int
+  side   String
+  emote  String
+  count  Int
+
+  @@id([slug, second, side, emote])
+}
+
+model BandChatMessage {
+  id        String     @id @default(cuid())
+  slug      String
+  battle    BandBattle @relation(fields: [slug], references: [slug])
+  userId    String
+  user      User       @relation(fields: [userId], references: [id])
+  body      String
+  deleted   Boolean    @default(false)
+  createdAt DateTime   @default(now())
+
+  @@index([slug, createdAt])
+}
+
+model BandChatMute {
+  userId String   @id
+  user   User     @relation(fields: [userId], references: [id])
+  until  DateTime
+}
+
+model BandPrediction {
+  userId String
+  user   User       @relation(fields: [userId], references: [id])
+  slug   String
+  battle BandBattle @relation(fields: [slug], references: [slug])
+  side   String
+
+  @@id([userId, slug])
+}
+
+model WalletValuationCache {
+  walletAddress String   @id
+  data          Json
+  fetchedAt     DateTime @default(now())
+  expiresAt     DateTime
+
+  @@index([expiresAt])
+}
+
+model LeaderboardSnapshot {
+  key       String   @id
+  data      Json
+  updatedAt DateTime @updatedAt
+}
+
+model UserFollow {
+  followerId String
+  followedId String
+  follower   User     @relation("follower", fields: [followerId], references: [id], onDelete: Cascade)
+  followed   User     @relation("followed", fields: [followedId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@id([followerId, followedId])
 }

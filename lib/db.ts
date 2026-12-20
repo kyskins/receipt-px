@@ -43,11 +43,13 @@ export async function post(
   if (!Number.isSafeInteger(delta) || !delta || !reason.trim())
     throw new Fault("Invalid ledger entry");
   const field =
-    asset === "XP"
-      ? "xpBalance"
-      : asset === "ELO"
-        ? "eloRating"
-        : "scanCredits";
+    asset === "SANDBOX"
+      ? "sandboxCredits"
+      : asset === "XP"
+        ? "xpBalance"
+        : asset === "ELO"
+          ? "eloRating"
+          : "scanCredits";
   const ok = await t.user.updateMany({
     where: { id: userId, [field]: { gte: Math.max(0, -delta) } },
     data: { [field]: { increment: delta } },

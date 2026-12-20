@@ -172,22 +172,22 @@ export async function printSol(
     addresses,
   );
 }
-export async function receipt(id: string, view = false) {
+export async function receipt(id: string) {
   const r = await db.receipt.findFirst({
     where: {
       slug: id,
       isHidden: false,
       simulated: false,
       removedAt: null,
-      OR: [{ creator: null }, { creator: { status: { not: "SHADOWBANNED" } } }],
+      OR: [
+        { creator: null },
+        { creator: { status: { in: ["ACTIVE", "VIP"] } } },
+      ],
     },
+    include: { creator: { select: { showBalancePublic: true } } },
   });
   if (!r) throw new Fault("Receipt unavailable", 404);
-  if (view)
-    await db.receipt.update({
-      where: { id: r.id },
-      data: { viewsCount: { increment: 1 } },
-    });
+  if (r.isVerifiedOwner && !r.creator?.showBalancePublic) r.hideUsd = true;
   if (r.timeframe === "SOL") return publicSol(r);
   const out = safeReceipt(r);
   const hidden = await db.tokenModeration.findMany({
@@ -307,24 +307,49 @@ export async function instant(
     false,
   );
   const now = new Date();
-  const result = await db.battle.create({
-    data: {
-      walletA,
-      walletB,
-      timeframe,
-      creatorUserId: user?.id,
-      slug: slug(),
-      type: "INSTANT",
-      status: "FINISHED",
-      startsAt: now,
-      endsAt: now,
-      weights: p.config.weights,
-      endSnapshotA: asJson(a),
-      endSnapshotB: asJson(b),
-      ...duel(a, b, p.config.weights),
-    },
+  const result = await atomic(async (t) => {
+    const result = await t.battle.create({
+      data: {
+        walletA,
+        walletB,
+        timeframe,
+        creatorUserId: user?.id,
+        slug: slug(),
+        type: "INSTANT",
+        status: "FINISHED",
+        startsAt: now,
+        endsAt: now,
+        weights: p.config.weights,
+        endSnapshotA: asJson(a),
+        endSnapshotB: asJson(b),
+        ...duel(a, b, p.config.weights),
+      },
+    });
+    await t.bandBattle.create({
+      data: {
+        slug: result.slug,
+        labelA: "Player A",
+        labelB: "Player B",
+        hideUsd: true,
+        startsAt: new Date(Date.now() + 10000),
+        result:
+          result.winnerWallet === walletA
+            ? "A"
+            : result.winnerWallet === walletB
+              ? "B"
+              : "Draw",
+        metrics: [a, b].map((v) => ({
+          stack: null,
+          top: null,
+          trades: v.trades,
+          accuracy: v.win,
+          exSol: null,
+        })),
+      },
+    });
+    return result;
   });
-  return publicBattle(result);
+  return { ...publicBattle(result), arena: result.slug };
 }
 export async function join(id: string, u: User, p: Policy) {
   allowed(p, "challenges");
@@ -414,6 +439,31 @@ export async function settle(
         endSnapshotB: asJson(d),
       },
     });
+    if (!instant)
+      await t.bandBattle.upsert({
+        where: { slug: b.slug },
+        update: {},
+        create: {
+          slug: b.slug,
+          labelA: "Player A",
+          labelB: "Player B",
+          hideUsd: true,
+          startsAt: new Date(Date.now() + 10000),
+          result:
+            score.winnerWallet === b.walletA
+              ? "A"
+              : score.winnerWallet === b.walletB
+                ? "B"
+                : "Draw",
+          metrics: [x, y].map((v) => ({
+            stack: null,
+            top: null,
+            trades: v.trades,
+            accuracy: v.win,
+            exSol: null,
+          })),
+        },
+      });
     if (!instant && score.winnerWallet) {
       const participant = (id: string | null, walletAddress: string) =>
         id
@@ -543,11 +593,17 @@ export async function battle(id: string) {
     )
       names[u.id === b.creatorUserId ? "Player A" : "Player B"] =
         publicName(u) + (u.streakLabel ? " · " + u.streakLabel : "");
-  return { ...publicBattle(b), names };
+  const show = await db.bandBattle.findUnique({
+    where: { slug: b.slug },
+    select: { slug: true },
+  });
+  return { ...publicBattle(b), names, arena: show?.slug };
 }
 export async function leaders(frame: Frame): Promise<Ranked[]> {
   const users = await db.user.findMany({
     where: {
+      showBalancePublic: true,
+      excludeFromLeaderboard: false,
       status: { in: ["ACTIVE", "VIP"] },
       isDemo: false,
     },

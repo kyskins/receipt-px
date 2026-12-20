@@ -55,20 +55,18 @@ async function btc(address: string): Promise<Token[]> {
   return [{ symbol: "BTC", id: "BTC", amount }];
 }
 async function ethBlock() {
-  const result = z
-    .object({ result: z.string().regex(/^0x[0-9a-f]+$/i) })
-    .parse(
-      await get("https://ethereum-rpc.publicnode.com", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "eth_blockNumber",
-          params: [],
-        }),
+  const result = z.object({ result: z.string().regex(/^0x[0-9a-f]+$/i) }).parse(
+    await get("https://ethereum-rpc.publicnode.com", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "eth_blockNumber",
+        params: [],
       }),
-    );
+    }),
+  );
   return result.result;
 }
 async function eth(address: string, block: string): Promise<Token[]> {
@@ -117,7 +115,7 @@ const pageSchema = z.object({
   ),
   pagination: z.object({ hasMore: z.boolean() }),
 });
-async function spl(address: string): Promise<Token[]> {
+export async function spl(address: string): Promise<Token[]> {
   const key = env().HELIUS_API_KEY;
   if (!key) throw Error("Helius unavailable");
   const balances = new Map<string, Token>();
@@ -154,7 +152,7 @@ async function quotes() {
     .data.rates;
   return new Map(Object.entries(rates).map(([k, v]) => [k, 1 / Number(v)]));
 }
-async function jupiter() {
+export async function jupiter() {
   const key = env().JUPITER_API_KEY;
   if (!key) throw Error("Jupiter unavailable");
   const items = z
@@ -163,6 +161,21 @@ async function jupiter() {
         id: z.string(),
         symbol: z.string(),
         usdPrice: z.number().nullish(),
+        liquidity: z.number().nullish(),
+        isVerified: z.boolean().optional(),
+        audit: z
+          .object({
+            isSus: z.boolean().optional(),
+            mintAuthorityDisabled: z.boolean().optional(),
+            freezeAuthorityDisabled: z.boolean().optional(),
+          })
+          .nullish(),
+        stats24h: z
+          .object({
+            buyVolume: z.number().nullish(),
+            sellVolume: z.number().nullish(),
+          })
+          .nullish(),
       }),
     )
     .min(1)

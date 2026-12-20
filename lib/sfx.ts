@@ -2,6 +2,11 @@ let ctx: AudioContext | undefined,
   enabled = false,
   volume = 0.3;
 const notes = {
+  bandTick: [180, 160],
+  roundBell: [880, 1318, 1760],
+  hitImpact: [180, 75, 38],
+  outbandedKO: [523, 392, 262, 131],
+  crowdCombo: [330, 523, 660, 880],
   receiptTick: [86, 138],
   rankBroke: [440, 320, 196, 122],
   rankNormal: [640, 880],
@@ -29,7 +34,12 @@ export function wake() {
     return;
   }
 }
+let lastCrowd = 0;
 export function play(key: keyof typeof notes) {
+  if (key === "crowdCombo") {
+    if (Date.now() - lastCrowd < 2000) return;
+    lastCrowd = Date.now();
+  }
   const c = ctx;
   if (!enabled || volume <= 0 || !c || c.state === "closed") return;
   const step =
