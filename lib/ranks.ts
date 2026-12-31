@@ -2,8 +2,8 @@ import type { Prisma, Receipt, User } from "@prisma/client";
 import { asJson, atomic, db, Fault } from "./db";
 import { settings } from "./username";
 import { verifiedWallets, assertAllowedWallets } from "./wallets";
-import { readSol } from "./providers/chain";
-import { market } from "./providers";
+import { evaluate, type Valuation } from "./valuation/multichain";
+
 import { rankDefaults, publicName } from "./game-config";
 import { type Metrics, round } from "./model";
 import { evaluateAndAward as award } from "./achievements";
@@ -25,6 +25,7 @@ export type Decorations = {
   rank: RankInfo | null;
   streak: string | null;
   balanceUsd: number | null;
+  rankCurrency?: "USDT" | "USD";
 };
 export function decorations(r: Receipt): Decorations {
   return {
@@ -34,6 +35,12 @@ export function decorations(r: Receipt): Decorations {
     frameKey: r.frameKey,
     rank: r.hideUsd ? null : (r.rankJson as unknown as RankInfo | null),
     streak: r.streakLabelSnapshot,
+    rankCurrency:
+      r.timeframe === "MULTI" ||
+      (r.metricsJson as { rankCurrency?: string } | null)?.rankCurrency ===
+        "USDT"
+        ? "USDT"
+        : "USD",
     balanceUsd:
       r.hideUsd || r.balanceUsdSnapshot == null
         ? null
@@ -46,7 +53,9 @@ export async function analysisSet(wallet: string, u?: User, all = false) {
     return [wallet];
   }
   if (!u) throw new Fault("Sign in first", 401);
-  const list = (await verifiedWallets(db, u.id)).map((x) => x.walletAddress);
+  const list = (await verifiedWallets(db, u.id))
+    .filter((x) => x.chainFamily === "SOLANA")
+    .map((x) => x.walletAddress);
   if (!list.length) throw new Fault("No verified wallets");
   if (list.length > (await settings())[u.tier])
     throw new Fault("Wallet limit reached", 409);
@@ -102,21 +111,19 @@ export async function commitReceipt(
   addresses: string[],
   u?: User,
   sol?: SolSnapshot,
+  portfolio?: Valuation,
+  lookup = false,
 ) {
-  const [quote, total] = await Promise.all([
-    sol?.market ?? market().catch(() => null),
-    sol
-      ? BigInt(sol.lamports)
-      : readSol(addresses)
-          .then((r) => r.lamports.reduce((n, l) => n + BigInt(l), 0n))
-          .catch(() => null),
-  ]);
-  const usd =
-    total === 0n
-      ? 0
-      : total != null && quote
-        ? round((Number(total) / 1e9) * quote.usd)
-        : null;
+  const v =
+    portfolio ??
+    (u
+      ? await evaluate(
+          (await verifiedWallets(db, u.id)).filter((x) =>
+            addresses.includes(x.walletAddress),
+          ),
+        ).catch(() => null)
+      : null);
+  const usd = v?.complete && !lookup ? round(v.totalVerifiedUsdt) : null;
   return atomic(async (t) => {
     const user = u
       ? await t.user.findUniqueOrThrow({
@@ -133,14 +140,22 @@ export async function commitReceipt(
       throw new Fault("Wallet limit reached", 409);
     const keys = user ? await verifiedWallets(t, user.id) : [];
     const owned =
-      !!user && addresses.every((a) => keys.some((k) => k.walletAddress === a));
+      !lookup &&
+      !!user &&
+      addresses.every((a) => keys.some((k) => k.walletAddress === a));
     if (addresses.length > 1 && !owned)
       throw new Fault("Wallet list changed", 409);
+    if (
+      v &&
+      (await t.chainConfig.count({ where: { OR: v.revision } })) !==
+        v.revision.length
+    )
+      throw new Fault("Chain configuration changed", 409);
     const tiers = await t.receiptRankTier.findMany({
       orderBy: { minUsd: "desc" },
     });
     const tier =
-      usd === null
+      !owned || usd === null
         ? null
         : (tiers.length ? tiers : rankDefaults).find(
             (r) =>
@@ -159,14 +174,29 @@ export async function commitReceipt(
     const r = await t.receipt.create({
       data: {
         ...data,
+        ...(data.metricsJson && typeof data.metricsJson === "object"
+          ? {
+              metricsJson: asJson({
+                ...data.metricsJson,
+                rankCurrency: "USDT",
+              }),
+            }
+          : {}),
         ...(sol
           ? {
-              metricsJson: asJson({ ...sol, verified: owned }),
+              metricsJson: asJson({
+                ...sol,
+                verified: owned,
+                rankCurrency: "USDT",
+              }),
               verdictStamp: owned ? "VERIFIED" : "LOOKUP",
             }
           : {}),
-        isVerifiedOwner: owned,
-        isAggregated: addresses.length > 1,
+        hideUsd: !!data.hideUsd || !!(owned && user && !user.showBalancePublic),
+        isVerifiedOwner: owned && (!portfolio || portfolio.complete),
+        isAggregated:
+          addresses.length > 1 ||
+          !!(portfolio && portfolio.networks.length > 1),
         analyzedWalletsJson: addresses,
         rankTierKey: rank?.key,
         rankJson: rank ? asJson(rank) : undefined,
@@ -176,7 +206,7 @@ export async function commitReceipt(
         frameKey: owned ? user?.equippedFrameKey : null,
       },
     });
-    if (owned && user) {
+    if (r.isVerifiedOwner && user && v?.complete) {
       await award(t, user.id, "FIRST_PRINT");
       await award(
         t,

@@ -1,12 +1,12 @@
 import "server-only";
 import { PublicKey } from "@solana/web3.js";
 import { z } from "zod";
-import { db, asJson, Fault, atomic } from "../db";
+import { db, Fault } from "../db";
 import { env } from "../env";
 import { verifiedWallets } from "../wallets";
-import { readSol } from "../providers/chain";
-import { spl, jupiter } from "../providers/portfolio";
-import { eligibility, SOL, USDT, USDC } from "./filter";
+
+import { jupiter } from "../providers/portfolio";
+import { eligibility, SOL, USDT } from "./filter";
 import type { Flow } from "../stakes/roi";
 const tasks = new Map<string, Promise<unknown>>();
 async function once<T>(key: string, fn: () => Promise<T>): Promise<T> {
@@ -61,119 +61,12 @@ async function quote(mints: string[]) {
   }
   return rates;
 }
-type Bal = { id: string; amount: number; symbol: string };
-async function balances(a: string, fresh: boolean) {
-  const walletAddress = new PublicKey(a).toBase58();
-  return once("wallet:" + walletAddress + fresh, async () => {
-    const hit = await db.walletValuationCache.findUnique({
-      where: { walletAddress },
-    });
-    if (!fresh && hit && hit.expiresAt > new Date())
-      return hit.data as unknown as Bal[];
-    const items = await spl(walletAddress);
-    const data = {
-      data: asJson(items),
-      expiresAt: new Date(Date.now() + 60000),
-      fetchedAt: new Date(),
-    };
-    await db.walletValuationCache.upsert({
-      where: { walletAddress },
-      create: { walletAddress, ...data },
-      update: data,
-    });
-    return items;
-  });
-}
+export { valuations } from "./multichain";
 export async function userAddresses(userId: string) {
-  return (await verifiedWallets(db, userId)).map((k) => k.walletAddress).sort();
-}
-export async function valuations(users: string[], min = 25000, fresh = false) {
-  const groups = await Promise.all(users.map(userAddresses));
-  if (groups.some((a) => !a.length))
-    throw new Fault("Missing verified wallet", 409);
-  const keys = [...new Set(groups.flat())];
-  if (keys.length !== groups.flat().length)
-    throw new Fault("Self match not allowed", 409);
-  const rows = new Map<string, Bal[]>();
-  let next = 0;
-  async function worker() {
-    while (next < keys.length) {
-      const a = keys[next++];
-      rows.set(a, [...(await balances(a, fresh))]);
-    }
-  }
-  const [native, list] = await Promise.all([
-    readSol(keys),
-    tokens(),
-    Promise.all(Array.from({ length: Math.min(keys.length, 5) }, worker)),
-  ]);
-  keys.forEach((k, i) =>
-    rows.get(k)!.unshift({
-      id: SOL,
-      symbol: "SOL",
-      amount: Number(native.lamports[i]) / 1e9,
-    }),
-  );
-  const all = [...rows.values()].flat();
-  const rates = await quote(
-    all.filter((t) => !eligibility(t.id, list.get(t.id), min)).map((t) => t.id),
-  );
-  if (!rates.has(SOL) || (!rates.has(USDT) && fresh))
-    throw new Fault("Missing reference quote", 502);
-  const usdtUsd = rates.get(USDT) ?? 1;
-  const result = groups.map((addresses) => {
-    const excludedTokens: { mint: string; reason: string }[] = [],
-      assets: Record<string, number> = {};
-    let totalUsd = 0;
-    for (const a of addresses)
-      for (const token of rows.get(a)!) {
-        const { id, amount } = token;
-        const reason = eligibility(id, list.get(id), min),
-          price = rates.get(id) ?? (id === USDT ? usdtUsd : undefined);
-        if (reason || !price) {
-          if (!reason && (fresh || id === USDC))
-            throw new Fault("Incomplete price data", 502);
-          excludedTokens.push({ mint: id, reason: reason ?? "UNPRICED" });
-          continue;
-        }
-        totalUsd += amount * price;
-        assets[id] = (assets[id] ?? 0) + amount * price;
-      }
-    if (!Number.isFinite(totalUsd) || totalUsd >= 1e17)
-      throw new Fault("Invalid balance", 502);
-    return {
-      addresses,
-      totalUsd,
-      totalVerifiedUsdt: totalUsd / usdtUsd,
-      usdtUsd,
-      estimated: !rates.has(USDT),
-      excludedTokens,
-      assets,
-      slot: native.slot,
-      at: native.time,
-    };
-  });
-  if (!fresh)
-    await Promise.all(
-      result.map((v, i) =>
-        atomic(async (t) => {
-          const id = users[i],
-            current = (await verifiedWallets(t, id))
-              .map((k) => k.walletAddress)
-              .sort();
-          if (current.join() !== v.addresses.join())
-            throw new Fault("Wallet set changed", 409);
-          await t.user.update({
-            where: { id },
-            data: {
-              cachedBalanceUsdt: v.estimated ? null : v.totalVerifiedUsdt,
-              cachedBalanceAt: new Date(v.at),
-            },
-          });
-        }),
-      ),
-    );
-  return result;
+  return (await verifiedWallets(db, userId))
+    .filter((k) => k.chainFamily === "SOLANA")
+    .map((k) => k.walletAddress)
+    .sort();
 }
 const base = z.object({
   fromUserAccount: z.string().nullable(),

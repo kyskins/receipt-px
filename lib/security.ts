@@ -82,6 +82,7 @@ export async function validateSession(value: string | undefined, t: Tx = db) {
         walletAddress: session.signedWallet,
         userId: session.userId,
         isVerified: true,
+        loginEnabled: true,
       },
       select: { id: true },
     })) ||
@@ -122,8 +123,9 @@ export async function guard(min: Role = "USER") {
     redirect("/profile");
   return session.user;
 }
-export const json = (data: unknown) =>
+export const json = (data: unknown, status = 200) =>
   NextResponse.json(data, {
+    status,
     headers: { "Cache-Control": "private, no-store" },
   });
 export async function endpoint(

@@ -282,43 +282,45 @@ export function Directory() {
           />
           <small>{rows?.length ?? "—"} SQUADS</small>
         </div>
-        <State loading={q.isLoading} error={q.error} retry={q.refetch} />
-        {rows?.map((s, i) => (
-          <Link key={s.id} className="squadRow" href={"/squad/" + s.handle}>
-            <small>#{i + 1}</small>
-            <Crest data={s.emblemJson} />
-            <div>
-              <b>
-                [{s.tag}] {s.name}
+        <div className="stack squadResults">
+          <State loading={q.isLoading} error={q.error} retry={q.refetch} />
+          {rows?.map((s, i) => (
+            <Link key={s.id} className="squadRow" href={"/squad/" + s.handle}>
+              <small>#{i + 1}</small>
+              <Crest data={s.emblemJson} />
+              <div>
+                <b>
+                  [{s.tag}] {s.name}
+                </b>
+                <small>
+                  @{s.handle} · <Flag country={s.countryCode} /> {s.countryCode}
+                </small>
+              </div>
+              <span>
+                LV {s.level} · {tier(s.level)}
+              </span>
+              <span>
+                {s._count.members}/{s.maxMembers} · {s.joinPolicy}
+              </span>
+              <b className="lime">
+                {sort === "Balance"
+                  ? usd(s.balance)
+                  : rank(s).toLocaleString("en-US")}
               </b>
-              <small>
-                @{s.handle} · <Flag country={s.countryCode} /> {s.countryCode}
-              </small>
+            </Link>
+          ))}
+          {rows && !rows.length && (
+            <div className="emptyLeague">
+              <Crest data={preset(0)} />
+              <h2>{q.data?.length ? "No matches" : "Start the first squad"}</h2>
+              <p>
+                {q.data?.length
+                  ? "Try a different handle or region."
+                  : "Choose a tag, draw an emblem and invite your team to a 5×5 draft."}
+              </p>
             </div>
-            <span>
-              LV {s.level} · {tier(s.level)}
-            </span>
-            <span>
-              {s._count.members}/{s.maxMembers} · {s.joinPolicy}
-            </span>
-            <b className="lime">
-              {sort === "Balance"
-                ? usd(s.balance)
-                : rank(s).toLocaleString("en-US")}
-            </b>
-          </Link>
-        ))}
-        {rows && !rows.length && (
-          <div className="emptyLeague">
-            <Crest data={preset(0)} />
-            <h2>{q.data?.length ? "No matches" : "Start the first squad"}</h2>
-            <p>
-              {q.data?.length
-                ? "Try a different handle or region."
-                : "Choose a tag, draw an emblem and invite your team to a 5×5 draft."}
-            </p>
-          </div>
-        )}
+          )}
+        </div>
         {sort === "Balance" && (
           <small>
             Latest visible, verified single-wallet SOL snapshots · each address

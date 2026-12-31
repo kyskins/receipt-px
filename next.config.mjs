@@ -1,6 +1,13 @@
 export default {
   poweredByHeader: false,
   output: "standalone",
+  serverExternalPackages: [
+    "tronweb",
+    "@ton/core",
+    "bip322-js",
+    "bitcoinjs-lib",
+    "viem",
+  ],
   devIndicators: false,
   async headers() {
     return [

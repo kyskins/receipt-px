@@ -10,16 +10,16 @@ export default function Docs() {
     [
       "Band4Band",
       t(
-        "Выберите SOL или USD и отправьте ссылку сопернику. После подтверждения обоих игроков начнётся отсчёт 5 секунд. Раунд длится 30 секунд. Решает первая полная проверка после таймера. Переводов нет.",
-        "Choose SOL or USD, send the invite and press Ready. After both players agree, a five-second countdown starts the 30-second round. The first complete reading after time runs out decides the result. No funds move.",
+        "Выберите SOL или USDT и отправьте ссылку сопернику. После подтверждения обоих игроков начнётся отсчёт 5 секунд. Раунд длится 30 секунд. Решает первая полная проверка после таймера. Переводов нет.",
+        "Choose SOL or USDT, send the invite and press Ready. After both players agree, a five-second countdown starts the 30-second round. The first complete reading after time runs out decides the result. No funds move.",
       ),
       "/band4band",
     ],
     [
       t("Публичный чек", "Print a public receipt"),
       t(
-        "Вставьте публичный адрес Solana. Скрытие сумм убирает адрес, баланс SOL, долларовые значения и ранг из чека, API и PNG. Адреса подтверждённых кошельков всегда скрыты. Уже созданный чек не изменяется.",
-        "Paste a public Solana address. Hide amounts removes the address, SOL balance, dollar values and rank from the page, JSON and PNG. Verified addresses stay private. Changing settings creates a separate snapshot.",
+        "Вставьте адрес Solana, EVM, TON, TRON или Bitcoin. Скрытие сумм убирает адрес, баланс SOL, долларовые значения и ранг из чека, API и PNG. Адреса подтверждённых кошельков всегда скрыты. Уже созданный чек не изменяется.",
+        "Enter a public Solana, EVM, TON, TRON or Bitcoin address. Hide amounts removes the address, SOL balance, dollar values and rank from the page, JSON and PNG. Verified addresses stay private. Changing settings creates a separate snapshot.",
       ),
       "/receipt",
     ],
@@ -34,8 +34,8 @@ export default function Docs() {
     [
       t("Источники", "Data sources"),
       t(
-        "У Tracker доля побед за период считается по дням, за всё время — по токенам. ROI за период использует стоимость покупок. Чеки баланса используют Solana RPC и цену Jupiter.",
-        "Tracker measures wins by day for a period and by token for all-time. Period ROI divides the P&L change by purchase cost. Balance receipts use Solana RPC and optional Jupiter quotes. A small sample can distort results.",
+        "У Tracker доля побед за период считается по дням, за всё время — по токенам. ROI за период использует стоимость покупок. В чеке USDT отмечены опрошенные сети. PARTIAL означает неполные данные.",
+        "Tracker measures wins by day for a period and by token for all-time. Period ROI divides the P&L change by purchase cost. USDT receipts list networks covered. PARTIAL means some data is missing. A small sample can distort results.",
       ),
       "/leaderboard",
     ],
@@ -65,8 +65,8 @@ export default function Docs() {
     [
       t("Несколько кошельков", "Linked wallets"),
       t(
-        "Каждый подтверждённый адрес Solana позволяет войти. Для MetaMask в Ethereum выберите Allow more accounts и подпишите сообщение для каждого адреса. Bitcoin подтверждается подписью сообщения. Адреса для наблюдения видны только вам и не участвуют в дуэлях.",
-        "Every linked Solana wallet can sign in. For MetaMask on Ethereum, choose Allow more accounts and sign once per address. Verify Bitcoin by signing a message. Watch-only addresses stay private and do not enter duels.",
+        "Войти можно через Solana, EVM, TON, TRON или Bitcoin. Для MetaMask в Ethereum выберите Allow more accounts и подпишите сообщение для каждого адреса. Bitcoin подтверждается подписью сообщения. Адреса для наблюдения видны только вам и не участвуют в дуэлях.",
+        "Sign in with Solana, EVM, TON, TRON or Bitcoin. For MetaMask on Ethereum, choose Allow more accounts and sign once per address. Verify Bitcoin by signing a message. Watch-only addresses stay private and do not enter duels.",
       ),
       "/profile",
     ],
@@ -99,8 +99,8 @@ export default function Docs() {
     topics.splice(2, 4, [
       t("Как сравниваются балансы", "How balances are compared"),
       t(
-        "Режим SOL сравнивает нативные SOL основных адресов в одном слоте. В USD складываем поддерживаемые активы подтверждённых адресов Bitcoin, Ethereum и Solana с общими котировками для обоих игроков. Время чтения сетей различается. Показаны только суммы. Без полных данных победителя нет.",
-        "SOL mode compares native balances at the primary addresses in one confirmed slot. USD mode compares supported assets across verified Bitcoin, Ethereum and Solana addresses using shared quotes. Networks are read at different times. Only totals are shared. Incomplete final data means no winner.",
+        "Режим SOL сравнивает нативные SOL основных адресов в одном слоте. В USDT складываем поддерживаемые активы подтверждённых адресов Bitcoin, EVM, TON, TRON и Solana с общими котировками для обоих игроков. Время чтения сетей различается. Показаны только суммы. Без полных данных победителя нет.",
+        "SOL mode compares native balances at the primary addresses in one confirmed slot. USDT mode compares supported assets across verified Bitcoin, EVM, TON, TRON and Solana addresses using shared quotes. Networks are read at different times. Only totals are shared. Incomplete final data means no winner.",
       ),
       "/band4band",
     ]);

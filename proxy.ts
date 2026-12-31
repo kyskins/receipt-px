@@ -26,7 +26,7 @@ export async function proxy(req: NextRequest) {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
-    "connect-src 'self' https://api.mainnet-beta.solana.com wss://api.mainnet-beta.solana.com" +
+    "connect-src 'self' https://api.mainnet-beta.solana.com wss://api.mainnet-beta.solana.com https://*.walletconnect.com wss://*.walletconnect.com https://*.walletconnect.org wss://*.walletconnect.org https://config.ton.org https://bridge.tonapi.io https://tonconnectbridge.mytonwallet.org https://tonbridge.telegram.org https://walletbot.me" +
       (dev ? " ws: wss:" : ""),
     "worker-src 'self' blob:",
     "frame-ancestors 'none'",

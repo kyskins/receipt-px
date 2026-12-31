@@ -28,7 +28,13 @@ export async function walletChange(
     if (!actor || !reason) throw new Fault("Administrator required", 403);
     await t.blockedWallet.upsert({
       where: { walletAddress },
-      create: { walletAddress, blockedById: actor, reason },
+      create: {
+        walletAddress,
+        chainFamily: current.chainFamily,
+        addressCanonical: current.addressCanonical,
+        blockedById: actor,
+        reason,
+      },
       update: { reason, blockedById: actor },
     });
     await t.session.updateMany({
@@ -49,7 +55,9 @@ export async function walletChange(
   ).map((x) => x.walletAddress);
   if (
     op === "primary" &&
-    (!current.isVerified || blocked.includes(walletAddress))
+    (!current.loginEnabled ||
+      !current.isVerified ||
+      blocked.includes(walletAddress))
   )
     throw new Fault("Wallet unavailable", 403);
   const next =
@@ -60,6 +68,7 @@ export async function walletChange(
             userId,
             walletAddress: { notIn: [...blocked, walletAddress] },
             isVerified: true,
+            loginEnabled: true,
           },
           orderBy: { addedAt: "asc" },
         });
@@ -121,12 +130,35 @@ export async function walletChange(
       });
     }
   }
+  const sol = await t.linkedWallet.findFirst({
+    where: {
+      userId,
+      chainFamily: "SOLANA",
+      isVerified: true,
+      walletAddress: {
+        notIn: [...blocked, ...(op === "unlink" ? [walletAddress] : [])],
+      },
+    },
+    orderBy: [{ isPrimary: "desc" }, { addedAt: "asc" }],
+  });
   await t.user.update({
     where: { id: userId },
-    data: { cachedBalanceAt: null, cachedBalanceUsdt: null },
+    data: {
+      primarySolanaWallet: sol?.walletAddress ?? null,
+      cachedBalanceAt: null,
+      cachedBalanceUsdt: null,
+    },
   });
   if (op === "unlink") {
     await t.linkedWallet.delete({ where: { id: current.id } });
+    if (current.chainFamily === "EVM")
+      await t.ethereumWallet.deleteMany({
+        where: { userId, address: walletAddress },
+      });
+    if (current.chainFamily === "BITCOIN")
+      await t.portfolioAddress.deleteMany({
+        where: { userId, address: walletAddress, chain: "BTC", verified: true },
+      });
     await t.session.updateMany({
       where: { userId, signedWallet: walletAddress, revokedAt: null },
       data: { revokedAt: new Date() },
@@ -172,14 +204,13 @@ export async function assertEditable(t: Tx, userId: string) {
   if (
     await t.liveRoom.count({
       where: {
-        currency: "USD",
-        state: { in: ["LIVE", "COUNTDOWN"] },
+        state: { in: ["LIVE", "COUNTDOWN", "READY", "WAITING"] },
         expiresAt: { gt: new Date() },
         OR: [{ hostId: userId }, { rivalId: userId }],
       },
     })
   )
-    throw new Fault("Finish the USD round first", 409);
+    throw new Fault("Finish the current round first", 409);
 }
 export async function ensureCapacity(
   t: Tx,
@@ -190,11 +221,7 @@ export async function ensureCapacity(
   const count = await t.linkedWallet.count({
     where: { userId, isVerified: true },
   });
-  const total =
-    count +
-    (await t.ethereumWallet.count({ where: { userId } })) +
-    (await t.portfolioAddress.count({ where: { userId, verified: true } }));
-  if (total >= (await settings(t))[tier])
+  if (count >= (await settings(t))[tier])
     throw new Fault("Wallet limit reached", 409);
   return count;
 }

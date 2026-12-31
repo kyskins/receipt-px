@@ -158,3 +158,16 @@ test("Linking requires review of a new address and never signs a stale selection
   assert.equal(linkStep("fourth", owned, "third"), "confirm");
   assert.equal(linkStep("third", owned, "third"), "sign");
 });
+
+test("isolated ngrok gateway uses the appended address only", () => {
+  const h = {
+    headers: new Headers({
+      "x-px-ingress": "192.0.2.10, 198.51.100.7",
+      "x-forwarded-for": "192.0.2.10",
+    }),
+  };
+  assert.equal(getClientIp(h, "ngrok-caddy"), "198.51.100.7");
+  assert.equal(getClientIp(h, "none"), "unknown");
+  h.headers.delete("x-px-ingress");
+  assert.equal(getClientIp(h, "ngrok-caddy"), "unknown");
+});

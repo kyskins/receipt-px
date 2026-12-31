@@ -12,7 +12,15 @@ export type SolSnapshot = {
   market: Market | null;
   verified: boolean;
 };
+export type PortfolioPrint = {
+  networks: string[];
+  tokens: { label: string; pct: number }[];
+  amount: number | null;
+  status: string;
+  time: string;
+};
 export type BalanceSlip = {
+  portfolio?: PortfolioPrint;
   decor?: import("./ranks").Decorations;
   kind: "balance";
   slug: string;

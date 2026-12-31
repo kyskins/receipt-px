@@ -4,7 +4,7 @@ import { z } from "zod";
 import { atomic, Fault, db } from "./db";
 import { env } from "./env";
 import { json, limit, secret, sessionName, validateSession } from "./security";
-import { ensureCapacity, assertEditable } from "./wallets";
+import { ensureCapacity, walletChange, assertAllowedWallets } from "./wallets";
 import { bitcoinAddress, bitcoinMessage, verifyBitcoin } from "./bitcoin";
 import { address as solana } from "./model";
 import { ethereumMessage, ethAddress, verifyEthereum } from "./ethereum";
@@ -55,10 +55,9 @@ export async function portfolioLink(
       )
         throw new Fault("Watch limit reached", 409);
       if (
-        (chain === "SOL" &&
-          (await t.linkedWallet.count({
-            where: { userId, walletAddress: address },
-          }))) ||
+        (await t.linkedWallet.count({
+          where: { userId, walletAddress: address },
+        })) ||
         (chain === "ETH" &&
           (await t.ethereumWallet.count({ where: { userId, address } }))) ||
         !(
@@ -87,6 +86,20 @@ export async function portfolioLink(
           .regex(/^[a-zA-Z0-9+/]+={0,2}$/)
       : z.string().regex(/^0x[0-9a-fA-F]{130}$/),
   });
+  if (action === "nonce" || action === "verify") {
+    const { address } = request.passthrough().parse(body);
+    await assertAllowedWallets(db, [address]);
+    if (
+      !(await db.chainConfig.count({
+        where: {
+          id: btc ? "bitcoin" : "ethereum",
+          isEnabled: true,
+          supportsAuth: true,
+        },
+      }))
+    )
+      throw new Fault("Network disabled", 403);
+  }
   if (action === "nonce") {
     const { address } = request.parse(body);
     const createdAt = new Date(),
@@ -95,6 +108,9 @@ export async function portfolioLink(
     await db.walletNonce.create({
       data: {
         walletAddress: address,
+        chainFamily: btc ? "BITCOIN" : "EVM",
+        addressCanonical: address,
+        intent: "LINK",
         linkSessionId,
         linkUserId,
         purpose,
@@ -125,16 +141,19 @@ export async function portfolioLink(
   }
   if (action === "unlink") {
     const { address } = request.parse(body);
-    const removed = await atomic(async (t) => {
-      await assertEditable(t, linkUserId);
-      const where = { userId: linkUserId, address };
-      return btc
-        ? t.portfolioAddress.deleteMany({
-            where: { ...where, chain: "BTC", verified: true },
-          })
-        : t.ethereumWallet.deleteMany({ where });
+    await atomic(async (t) => {
+      if (
+        !(await t.linkedWallet.count({
+          where: {
+            userId: linkUserId,
+            walletAddress: address,
+            loginEnabled: false,
+          },
+        }))
+      )
+        throw new Fault("Address not linked", 404);
+      await walletChange(t, linkUserId, address, "unlink");
     });
-    if (!removed.count) throw new Fault("Address not linked", 404);
     return json({ ok: true });
   }
   if (action !== "verify") throw new Fault("Not found", 404);
@@ -187,6 +206,30 @@ export async function portfolioLink(
     const chain = btc ? "BTC" : "ETH";
     await t.portfolioAddress.deleteMany({
       where: { userId, chain, address, verified: false },
+    });
+    await assertAllowedWallets(t, [address]);
+    const family = btc ? "BITCOIN" : "EVM";
+    await t.linkedWallet.create({
+      data: {
+        userId,
+        chainFamily: family,
+        chain: family,
+        displayAddress: btc ? address : ethAddress(address),
+        walletAddress: address,
+        addressCanonical: address,
+        loginEnabled: false,
+        walletProvider: "OTHER",
+        verifiedAt: new Date(),
+        enabledNetworks: (
+          await t.chainConfig.findMany({
+            where: { chainFamily: family, isEnabled: true },
+          })
+        ).map((x) => x.id),
+      },
+    });
+    await t.user.update({
+      where: { id: userId },
+      data: { cachedBalanceAt: null, cachedBalanceUsdt: null },
     });
     const inserted = btc
       ? await t.portfolioAddress.createMany({

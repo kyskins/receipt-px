@@ -17,6 +17,11 @@ import {
 import type { Policy } from "./model";
 import type { NextRequest } from "next/server";
 import { publicName } from "./game-config";
+function solana(u: User) {
+  if (!u.primarySolanaWallet)
+    throw new Fault("Link a Solana wallet or choose USDT", 409);
+  return u.primarySolanaWallet;
+}
 const member = {
   include: { squadMember: { select: { squad: { select: { tag: true } } } } },
 } as const;
@@ -257,7 +262,7 @@ export async function manageRoom(body: unknown, req: NextRequest, p: Policy) {
             code: randomBytes(8).toString("hex").toUpperCase(),
             hostId: u.id,
             currency: cmd.currency,
-            hostWallet: u.walletAddress,
+            hostWallet: cmd.currency === "SOL" ? solana(u) : u.walletAddress,
             expiresAt: new Date(Date.now() + 600000),
           },
           include,
@@ -293,7 +298,7 @@ export async function manageRoom(body: unknown, req: NextRequest, p: Policy) {
       return update({
         state: "READY",
         rivalId: u.id,
-        rivalWallet: u.walletAddress,
+        rivalWallet: r.currency === "SOL" ? solana(u) : u.walletAddress,
       });
     }
     if (side === null) throw new Fault("Members only", 403);

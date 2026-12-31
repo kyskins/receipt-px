@@ -116,6 +116,8 @@ pub mod b4b_escrow {
     }
     pub fn join_and_deposit(ctx: Context<Join>) -> Result<()> {
         let a = ctx.accounts;
+        require!(!a.config.paused, EscError::ProtocolPaused);
+        require!(a.allowed.enabled, EscError::MintNotAllowed);
         let e = &mut a.escrow;
         require!(e.status == Status::Open, EscError::InvalidStatus);
         require!(
@@ -420,6 +422,10 @@ pub struct Join<'info> {
     #[account(mut,token::mint=mint,token::authority=opponent)]
     pub source: Account<'info, TokenAccount>,
     pub token_program: Program<'info, Token>,
+    #[account(seeds=[b"config"],bump=config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(seeds=[b"mint",mint.key().as_ref()],bump=allowed.bump,has_one=mint)]
+    pub allowed: Account<'info, AllowedMint>,
 }
 #[derive(Accounts)]
 pub struct Cancel<'info> {

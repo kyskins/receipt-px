@@ -5,7 +5,7 @@ import { useReducedMotion } from "motion/react";
 import { useApp } from "../shell";
 import type { Decorations } from "@/lib/ranks";
 import { playRank } from "@/lib/sfx";
-import { usd } from "@/lib/model";
+import { fmt, usd } from "@/lib/model";
 function Sparks() {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -40,6 +40,8 @@ function Sparks() {
   return <canvas ref={ref} aria-hidden />;
 }
 export function BossRevealOverlay({ d, job }: { d: Decorations; job: string }) {
+  const formatted = (v: number | null) =>
+    d.rankCurrency === "USDT" && v !== null ? fmt(v) + " USDT" : usd(v);
   const { t } = useApp(),
     reduce = useReducedMotion(),
     [run, start] = useState(0),
@@ -102,7 +104,7 @@ export function BossRevealOverlay({ d, job }: { d: Decorations; job: string }) {
   if (reduce)
     return (
       <div className="staticBoss">
-        {subtitle} · {rank.label} · {usd(d.balanceUsd)} {replayButton}
+        {subtitle} · {rank.label} · {formatted(d.balanceUsd)} {replayButton}
       </div>
     );
   return (
@@ -121,7 +123,7 @@ export function BossRevealOverlay({ d, job }: { d: Decorations; job: string }) {
             <div className="goldBand">
               <small>{subtitle}</small>
               <strong>{rank.key}</strong>
-              <b>{usd(amount)}</b>
+              <b>{formatted(amount)}</b>
               <span>
                 {t(
                   rank.tagline,

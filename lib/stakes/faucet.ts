@@ -10,6 +10,7 @@ import type { NextRequest } from "next/server";
 import bs58 from "bs58";
 import { z } from "zod";
 import { atomic, db, Fault, type Tx } from "../db";
+import { readDevnetFunds } from "./devnet-funds";
 import { env } from "../env";
 import { json, limit, sessionName, validateSession } from "../security";
 import {
@@ -24,6 +25,8 @@ import {
   grantInstructions,
   grantState,
   GRANT_INTERVAL,
+  GRANT_LAMPORTS,
+  GRANT_SOL,
   GRANT_RAW,
   GRANT_TOKENS,
 } from "./faucet-transfer";
@@ -82,12 +85,15 @@ async function distribute(
   const payer = Keypair.fromSecretKey(bs58.decode(e.DEVNET_FAUCET_SECRET_KEY!));
   const source = payer.publicKey;
   const p = pdas(e.STAKES_PROGRAM_ID!, "config");
-  const [token, bank, allowed, config] = await rpc.getMultipleAccountsInfo([
-    mint,
-    tokenAccount(source, mint),
-    p.allowed(mint),
-    p.config,
-  ]);
+  const [token, bank, allowed, config, distributor, destination] =
+    await rpc.getMultipleAccountsInfo([
+      mint,
+      tokenAccount(source, mint),
+      p.allowed(mint),
+      p.config,
+      source,
+      tokenAccount(owner, mint),
+    ]);
   if (
     !token?.owner.equals(tokenProgram) ||
     token.data[44] !== 6 ||
@@ -114,6 +120,24 @@ async function distribute(
   const tx = new Transaction({ feePayer: source, ...block }).add(
     ...grantInstructions(source, owner, mint),
   );
+  // Include rent for new token accounts and keep the distributor rent-exempt.
+  const [fee, reserve, rent] = await Promise.all([
+    rpc.getFeeForMessage(tx.compileMessage(), "confirmed"),
+    rpc.getMinimumBalanceForRentExemption(0),
+    destination?.owner.equals(tokenProgram)
+      ? 0
+      : rpc.getMinimumBalanceForRentExemption(165),
+  ]);
+  if (fee.value === null)
+    throw new Fault("Devnet fee unavailable. Retry shortly.", 503);
+  if (
+    !distributor ||
+    distributor.lamports < GRANT_LAMPORTS + fee.value + reserve + rent
+  )
+    throw new Fault(
+      "Faucet needs more Devnet SOL. Please contact the host.",
+      503,
+    );
   tx.sign(payer);
   const signature = bs58.encode(tx.signature!);
   const grant = await atomic(async (t) => {
@@ -170,17 +194,13 @@ export async function faucet(req: NextRequest, user: User, body: unknown) {
     grant = await distribute(rpc, user, mint, owner);
   }
   const mine = grant?.wallet === user.walletAddress && grant.userId === user.id;
-  const account = await rpc
-    .getAccountInfo(tokenAccount(owner, mint))
-    .catch(() => undefined);
+  const funds = await readDevnetFunds(rpc, owner, mint).catch(() => null);
   return json({
     amount: GRANT_TOKENS,
-    balance:
-      account === null
-        ? 0
-        : account?.owner.equals(tokenProgram)
-          ? Number(account.data.readBigUInt64LE(64)) / 1e6
-          : null,
+    solAmount: GRANT_SOL,
+    balance: funds ? Number(funds.tokens) / 1e6 : null,
+    devnetSol: funds ? funds.lamports / 1e9 : null,
+    hasFee: funds?.hasFee ?? null,
     status: grant?.status ?? "ready",
     signature: mine && grant ? grant.signature : null,
     nextAt:

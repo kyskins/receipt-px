@@ -7,7 +7,7 @@ export default async function Page({
   searchParams: Promise<{ wallet?: string; all?: string }>;
 }) {
   const { wallet, all } = await searchParams;
-  const address = typeof wallet === "string" ? wallet.slice(0, 60) : "";
+  const address = typeof wallet === "string" ? wallet.slice(0, 100) : "";
   return (
     <ReceiptPage
       key={JSON.stringify([address, all === "1"])}

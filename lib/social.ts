@@ -88,6 +88,9 @@ export async function profileCard(value: string, viewer?: User) {
     select: {
       id: true,
       username: true,
+      showWalletsPublic: true,
+      cachedBreakdown: true,
+      cachedBalanceAt: true,
       avatarVersion: true,
       bio: true,
       countryCode: true,
@@ -147,6 +150,10 @@ export async function profileCard(value: string, viewer?: User) {
     )[0];
   return {
     name: publicName(u),
+    networks:
+      u.showWalletsPublic && u.showBalancePublic && u.cachedBalanceAt
+        ? (u.cachedBreakdown as { networks?: string[] } | null)?.networks
+        : undefined,
     avatar: u.id + u.avatarVersion,
     bio: u.bio,
     badges: u.badges,
@@ -189,7 +196,10 @@ export async function social(
       isHidden: false,
       simulated: false,
       removedAt: null,
-      OR: [{ creator: null }, { creator: { status: { not: "SHADOWBANNED" } } }],
+      OR: [
+        { creator: null },
+        { creator: { status: { in: ["ACTIVE", "VIP"] } } },
+      ],
     },
     include: { hallSubmission: true },
   });
@@ -236,7 +246,7 @@ export async function social(
       r.createdByUserId === u.id &&
       r.isVerifiedOwner &&
       !r.hideUsd &&
-      r.timeframe !== "SOL",
+      !["SOL", "MULTI"].includes(r.timeframe),
   };
 }
 export async function submit(u: User, slug: string) {
@@ -250,10 +260,10 @@ export async function submit(u: User, slug: string) {
         isHidden: false,
         hideUsd: false,
         simulated: false,
-        timeframe: { not: "SOL" },
+        timeframe: { notIn: ["SOL", "MULTI"] },
       },
     });
-    if (!r || u.status === "SHADOWBANNED")
+    if (!r || !u.showBalancePublic || u.status === "SHADOWBANNED")
       throw new Fault("Your verified public P&L receipt is required", 403);
     const m = r.metricsJson as unknown as Metrics;
     if (
@@ -302,6 +312,9 @@ export async function hall(last: boolean) {
       user: {
         select: {
           username: true,
+          showWalletsPublic: true,
+          cachedBreakdown: true,
+          cachedBalanceAt: true,
           squadMember: { select: { squad: { select: { tag: true } } } },
         },
       },

@@ -266,9 +266,9 @@ describe(lite ? "b4b-escrow SBF / LiteSVM" : "b4b-escrow / localnet", () => {
         readFileSync(
           resolve(
             __dirname,
-            classic
+            process.env.PX_SBF ?? (classic
               ? "../../../target/classic/b4b_escrow.so"
-              : "../../../target/deploy/b4b_escrow.so",
+              : "../../../target/deploy/b4b_escrow.so"),
           ),
         ),
         loader,
@@ -393,7 +393,13 @@ describe(lite ? "b4b-escrow SBF / LiteSVM" : "b4b-escrow / localnet", () => {
       call(await match(), "CREATOR", creator),
       /ProtocolPaused/,
     );
+    await assert.rejects(call(m, "OPPONENT", rival), /ProtocolPaused/);
+    await pause(false);
+    await allow(mint, false);
+    await assert.rejects(call(m, "OPPONENT", rival), /MintNotAllowed/);
+    await allow(mint);
     await call(m, "OPPONENT", rival);
+    await pause(true);
     await advance(unmatched.resolveDeadline);
     await assert.rejects(
       call(m, "RESOLVE", resolver, "Draw"),

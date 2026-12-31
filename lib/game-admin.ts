@@ -9,7 +9,7 @@ import {
   sessionName,
   validateSession,
 } from "./security";
-import { regions, roles, address } from "./model";
+import { regions, roles } from "./model";
 import { configSchema, hex, nameSchema, preset, week } from "./game-config";
 import { settings, rename } from "./username";
 import { walletChange } from "./wallets";
@@ -242,7 +242,7 @@ async function editPerson(
       z.object({ op: z.literal("streak"), current: positive, best: positive }),
       z.object({
         op: z.enum(["unlink", "block", "primary", "unblock"]),
-        walletAddress: address,
+        walletAddress: z.string().min(1).max(100),
       }),
       z.object({
         op: z.enum([

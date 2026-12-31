@@ -1,4 +1,5 @@
 import "server-only";
+
 import { randomBytes } from "node:crypto";
 import { Keypair } from "@solana/web3.js";
 import type { NextRequest } from "next/server";
@@ -29,6 +30,7 @@ import {
 } from "./settings";
 import { createShow, rules, sideFor } from "../b4b/show";
 import { policy, allowed } from "../service";
+import { requireDevnetFunds } from "./devnet-funds";
 import { faucet, faucetEnabled } from "./faucet";
 const cmd = z
   .object({
@@ -108,11 +110,17 @@ async function player(t: Tx, u: User, expected?: string[]) {
 }
 async function lock(ids: string[], r: Rules) {
   const start = Date.now();
-  const values = await valuations(ids, r.minPoolLiquidityUsd, true);
+  const values = await valuations(
+    ids,
+    r.minPoolLiquidityUsd,
+    true,
+    true,
+    r.network !== "SANDBOX",
+  );
   return Promise.all(
     values.map(async (v) => {
       const flows = await cashflows(
-        v.addresses,
+        v.solanaAddresses,
         start - 7200000,
         start,
         r.minPoolLiquidityUsd,
@@ -137,10 +145,17 @@ const date = (s: number) =>
 async function open(req: NextRequest, body: unknown, u: User) {
   const c = cmd.parse(body),
     r = await rules();
+  if (r.network === "DEVNET") u = await escrowUser(u);
   gate(r, req);
   if (c.stake < r.minStake || c.stake > r.maxStake)
     throw new Fault("Stake outside limits");
   if ((c.min ?? 0) > (c.max ?? Infinity)) throw new Fault("Invalid bracket");
+  if (r.network === "DEVNET")
+    await requireDevnetFunds(
+      u.walletAddress,
+      env().DEVNET_USDC_MINT!,
+      BigInt(c.stake) * 1_000_000n,
+    );
   const [snap] = await lock([u.id], r);
   if (c.mode === "STACK_BRACKET") inRange(snap.totalVerifiedUsdt, c.min, c.max);
   const code = randomBytes(16).toString("hex"),
@@ -148,7 +163,8 @@ async function open(req: NextRequest, body: unknown, u: User) {
     sandbox = r.network === "SANDBOX",
     p = sandbox ? null : pdas(e.STAKES_PROGRAM_ID!, code);
   return atomic(async (t) => {
-    const user = await requireAuth(req, "USER", t);
+    const authUser = await requireAuth(req, "USER", t),
+      user = sandbox ? authUser : await escrowUser(authUser, t);
     if (
       user.id !== u.id ||
       JSON.stringify(await rules(t)) !== JSON.stringify(r)
@@ -179,7 +195,11 @@ async function open(req: NextRequest, body: unknown, u: User) {
         mode: c.mode,
         creatorId: user.id,
         creatorWallet: user.walletAddress,
-        expectedOpponent: invited?.walletAddress,
+        expectedOpponent: invited
+          ? sandbox
+            ? invited.walletAddress
+            : (await escrowUser(invited, t)).walletAddress
+          : null,
         stakeAmountRaw: String(BigInt(c.stake) * 1000000n),
         network: r.network,
         feeBps: sandbox ? 0 : r.feeBps,
@@ -247,6 +267,7 @@ async function join(req: NextRequest, m: StakedMatch, u: User, body: unknown) {
     .parse(body);
   const r = rulesSchema.parse(m.rulesJson);
   gate({ ...r, paused: false }, req);
+  if (m.network !== "SANDBOX") u = await escrowUser(u);
   if (
     m.status !== "OPEN" ||
     m.creatorId === u.id ||
@@ -255,10 +276,15 @@ async function join(req: NextRequest, m: StakedMatch, u: User, body: unknown) {
     m.joinDeadline <= new Date()
   )
     throw new Fault("Cannot join this match", 409);
+  // Never reserve the opponent slot for a wallet that cannot pay the entry.
+  if (m.network === "DEVNET")
+    await requireDevnetFunds(u.walletAddress, m.mint, BigInt(m.stakeAmountRaw));
   const snaps = await lock([m.creatorId, u.id], r);
   return atomic(async (t) => {
-    const b = await requireAuth(req, "USER", t),
-      a = await t.user.findUniqueOrThrow({ where: { id: m.creatorId } });
+    const ub = await requireAuth(req, "USER", t),
+      ua = await t.user.findUniqueOrThrow({ where: { id: m.creatorId } }),
+      b = m.network === "SANDBOX" ? ub : await escrowUser(ub, t),
+      a = m.network === "SANDBOX" ? ua : await escrowUser(ua, t);
     if (
       b.id !== u.id ||
       a.walletAddress !== m.creatorWallet ||
@@ -372,11 +398,35 @@ async function settle(m: StakedMatch) {
     if (snaps.some((s) => s.recent === "RECENT_INFLOW"))
       reason = "RECENT_INFLOW";
     if (m.mode === "ROI_DUEL") {
-      const end = await valuations(ids, r.minPoolLiquidityUsd, true);
+      const end = await valuations(
+        ids,
+        r.minPoolLiquidityUsd,
+        true,
+        true,
+        r.network !== "SANDBOX",
+      );
       const result = await Promise.all(
         end.map(async (v, i) => {
+          const multi =
+            m.network === "SANDBOX" &&
+            v.solanaAddresses.length !== v.addresses.length;
+          if (multi) {
+            const start = snaps[i].totalVerifiedUsdt;
+            return {
+              method: "SANDBOX_BALANCE_CHANGE",
+              roiPercent:
+                start >= r.minEffectiveCapitalUsd
+                  ? (v.totalVerifiedUsdt / start - 1) * 100
+                  : null,
+              suspiciousReason:
+                start >= r.minEffectiveCapitalUsd
+                  ? null
+                  : "START_BALANCE_TOO_LOW",
+              end: v.totalVerifiedUsdt,
+            };
+          }
           const flow = await cashflows(
-            v.addresses,
+            v.solanaAddresses,
             +m.fundedAt!,
             +new Date(v.at),
             r.minPoolLiquidityUsd,
@@ -614,6 +664,21 @@ async function transition(
     await recordEvent(t, m, op, sig, patch);
   });
 }
+async function escrowUser(user: User, t: Tx = db) {
+  if (
+    !user.primarySolanaWallet ||
+    !(await t.chainConfig.count({
+      where: { id: "solana", isEnabled: true, supportsEscrow: true },
+    })) ||
+    !(await verifiedWallets(t, user.id)).some(
+      (w) =>
+        w.chainFamily === "SOLANA" &&
+        w.walletAddress === user.primarySolanaWallet,
+    )
+  )
+    throw new Fault("Solana escrow requires a linked Solana wallet", 409);
+  return { ...user, walletAddress: user.primarySolanaWallet };
+}
 export async function stakeApi(
   req: NextRequest,
   parts: string[],
@@ -628,7 +693,7 @@ export async function stakeApi(
       throw new Fault("Devnet faucet disabled", 403);
     allowed(await policy(), "battles");
     gate(current, req);
-    return faucet(req, user, body);
+    return faucet(req, await escrowUser(user), body);
   }
   if (req.method === "GET" && !id) {
     const rows = await db.stakedMatch.findMany({
@@ -642,7 +707,16 @@ export async function stakeApi(
             creator: { isDemo: false, status: { in: ["ACTIVE", "VIP"] } },
             OR: [
               { expectedOpponent: null },
-              { expectedOpponent: user.walletAddress },
+              {
+                expectedOpponent: {
+                  in: [
+                    user.walletAddress,
+                    ...(user.primarySolanaWallet
+                      ? [user.primarySolanaWallet]
+                      : []),
+                  ],
+                },
+              },
             ],
           },
           { treasury: user.walletAddress },
@@ -673,7 +747,13 @@ export async function stakeApi(
       matches: rows.map((m) => {
         const available = actions.filter((a) => {
           try {
-            allowedAction(m, a, user.walletAddress);
+            allowedAction(
+              m,
+              a,
+              m.network === "SANDBOX"
+                ? user.walletAddress
+                : (user.primarySolanaWallet ?? ""),
+            );
             return true;
           } catch {
             return false;
@@ -700,6 +780,7 @@ export async function stakeApi(
           reason: m.reason,
           min: m.bracketMinUsdt,
           max: m.bracketMaxUsdt,
+          entryExpired: m.joinDeadline <= new Date(),
           joinDeadline: m.joinDeadline,
           resolveDeadline: m.resolveDeadline,
           endsAt: m.endsAt,
@@ -729,8 +810,12 @@ export async function stakeApi(
     op === "cancel"
       ? "CANCEL"
       : z.object({ action: z.enum(actions) }).parse(body).action;
+  const signer =
+    m.network === "SANDBOX"
+      ? user.walletAddress
+      : (await escrowUser(user)).walletAddress;
   if (op === "prepare") {
-    if (a === "CREATOR") {
+    if (a === "CREATOR" || a === "OPPONENT") {
       const current = await rules();
       if (current.network !== "DEVNET")
         throw new Fault("Devnet entries disabled", 403);
@@ -739,14 +824,16 @@ export async function stakeApi(
     if (["CREATOR", "OPPONENT"].includes(a) && m.joinDeadline <= new Date())
       throw new Fault("Entry expired", 409);
     if (m.network !== "DEVNET") throw new Fault("Devnet only", 403);
-    allowedAction(m, a, user.walletAddress);
-    const tx = await new SolanaEscrowAdapter(m.network).build(
-      m,
-      a,
-      user.walletAddress,
+    allowedAction(m, a, signer);
+    const deposit = a === "CREATOR" || a === "OPPONENT";
+    await requireDevnetFunds(
+      signer,
+      m.mint,
+      deposit ? BigInt(m.stakeAmountRaw) : 0n,
     );
+    const tx = await new SolanaEscrowAdapter(m.network).build(m, a, signer);
     return json({
-      wallet: user.walletAddress,
+      wallet: signer,
       transaction: tx
         .serialize({ requireAllSignatures: false })
         .toString("base64"),
@@ -762,6 +849,6 @@ export async function stakeApi(
             txSignature: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{80,90}$/),
           })
           .parse(body).txSignature;
-  await transition(m, a, user.walletAddress, sig);
+  await transition(m, a, signer, sig);
   return json({ ok: true });
 }

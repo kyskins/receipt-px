@@ -17,7 +17,7 @@ import { auth } from "./auth";
 import { settings, available, rename } from "./username";
 import { verifiedWallets, walletChange } from "./wallets";
 import { readSol } from "./providers/chain";
-import { address } from "./model";
+
 import {
   social,
   submit,
@@ -76,6 +76,8 @@ export async function game(req: NextRequest, parts: string[], body: unknown) {
     !(kind === "receipts" && sub === "react")
   )
     return;
+  if (post && ["wallets/auth/nonce", "wallets/auth/verify"].includes(path))
+    return auth(req, "POST " + path, body);
   if (
     post &&
     [
@@ -133,15 +135,19 @@ export async function game(req: NextRequest, parts: string[], body: unknown) {
       const actor = await requireAuth(req),
         keys = await verifiedWallets(db, actor.id);
       if (path === "wallets/portfolio") {
+        await limit("portfolio-ip:" + ip, 60);
         await limit("portfolio:" + actor.id, 15);
         return json(await loadPortfolio(actor.id, true));
       }
       if (id === "balances") {
         await limit("balance:" + actor.id, 20);
-        const r = await readSol(keys.map((k) => k.walletAddress));
+        const sol = keys.filter((x) => x.chainFamily === "SOLANA");
+        if (!sol.length)
+          return json({ addresses: [], lamports: [], total: null });
+        const r = await readSol(sol.map((k) => k.walletAddress));
         return json({
           ...r,
-          addresses: keys.map((x) => x.walletAddress),
+          addresses: sol.map((x) => x.walletAddress),
           total: r.lamports.reduce((s, v) => s + BigInt(v), 0n).toString(),
         });
       }
@@ -156,7 +162,8 @@ export async function game(req: NextRequest, parts: string[], body: unknown) {
         orderBy: { createdAt: "asc" },
       });
       return json({
-        keys,
+        keys: keys.filter((k) => k.chainFamily === "SOLANA"),
+        all: keys,
         ethereum,
         extra,
         max: (await settings())[actor.tier],
@@ -174,8 +181,31 @@ export async function game(req: NextRequest, parts: string[], body: unknown) {
       return json({ ok: true });
     }
     if (kind === "wallets") {
+      if (z.object({ op: z.literal("rename") }).safeParse(body).success) {
+        const { walletAddress, label } = z
+          .object({
+            op: z.literal("rename"),
+            walletAddress: z.string().max(100),
+            label: z.string().trim().max(32),
+          })
+          .strict()
+          .parse(body);
+        if (
+          !(
+            await db.linkedWallet.updateMany({
+              where: { userId: actor.id, walletAddress },
+              data: { label: label || null },
+            })
+          ).count
+        )
+          throw new Fault("Wallet not found", 404);
+        return json({ ok: true });
+      }
       const c = z
-        .object({ walletAddress: address, op: z.enum(["primary", "unlink"]) })
+        .object({
+          walletAddress: z.string().min(1).max(100),
+          op: z.enum(["primary", "unlink"]),
+        })
         .strict()
         .parse(body);
       await atomic((t) => walletChange(t, actor.id, c.walletAddress, c.op));

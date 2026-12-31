@@ -43,8 +43,9 @@ const toast = (text: string) => {
   notify(text);
 };
 import bs58 from "bs58";
-import { WalletChooser } from "./wallet-chooser";
-import type { EthereumProof } from "@/lib/ethereum";
+import { walletWait } from "@/lib/wallet-wait";
+import { MultiWalletModal, type MobileSign } from "./wallet-chooser";
+
 import type { SignInput } from "@/lib/siws";
 import { Modal } from "./ui";
 import { localDestination } from "@/lib/guards";
@@ -52,6 +53,7 @@ import { short } from "@/lib/model";
 type Me = {
   username: string | null;
   signedWallet: string | null;
+  primarySolanaWallet: string | null;
   label: string;
   sfxEnabled: boolean;
   sfxVolume: number;
@@ -95,7 +97,6 @@ const Context = createContext<{
   me?: Me | null;
   busy?: boolean;
   installed?: boolean;
-  walletNames?: string[];
   login: () => void;
   link: () => void;
   logout: () => void;
@@ -108,7 +109,7 @@ const Context = createContext<{
   toast: () => {},
 });
 export const useApp = () => useContext(Context);
-export function useAction() {
+export function useAction(describe?: (error: unknown) => string) {
   const { toast, t } = useApp(),
     client = useQueryClient(),
     [busy, set] = useState(false);
@@ -125,7 +126,7 @@ export function useAction() {
       done?.(result);
       toast(t("Готово", "Done"));
     } catch (e) {
-      toast((e as Error).message);
+      toast(describe ? describe(e) : (e as Error).message);
     } finally {
       set(false);
     }
@@ -305,7 +306,11 @@ function Frame({
   function login() {
     setModal("choose");
   }
-  async function authorize(signer: Signer, publicKey: string) {
+  async function authorize(
+    signer: Signer,
+    publicKey: string,
+    mobile?: MobileSign,
+  ) {
     if (signing.current) return;
     const linking = modal === "link";
     if (linking && (!me || me.viewAs)) throw Error("Sign in first");
@@ -314,20 +319,53 @@ function Frame({
     signing.current = true;
     try {
       if ("ethereum" in signer) {
-        if (!linking || !me) throw Error("Sign in first");
-        const proof = await api<EthereumProof>("wallets/ethereum/nonce", {
+        const id = await signer.chainId();
+        const { chains } = await api<{
+          chains: {
+            id: string;
+            chainIdNumeric: number;
+            supportsAuth: boolean;
+          }[];
+        }>("chains");
+        const network = chains.find(
+          (c) => c.supportsAuth && c.chainIdNumeric === id,
+        )?.id;
+        if (!network) throw Error("Select Ethereum Mainnet");
+        const args = {
+          chainFamily: "EVM",
           address: publicKey,
-        });
-        const signature = await signer.signEthereum(
-          publicKey,
-          proof,
-          me.walletAddress,
-        );
-        await api("wallets/ethereum/verify", {
-          address: publicKey,
+          network,
+          intent: linking ? "LINK" : "LOGIN",
+        };
+        const { message, nonce } = await api<{
+          message: string;
+          nonce: string;
+        }>("wallets/auth/nonce", args);
+        mobile?.signal.throwIfAborted();
+        mobile?.stage("phone");
+        const signingRequest = signer.signIn(publicKey, message, id);
+        const signature = mobile
+          ? await walletWait(
+              signingRequest,
+              mobile.signal,
+              90000,
+              "Wallet response timeout",
+            )
+          : await signingRequest;
+        mobile?.signal.throwIfAborted();
+        mobile?.stage("verify");
+        await api(linking ? "wallets/link/verify" : "wallets/auth/verify", {
+          ...args,
+          provider: signer.name,
           signature,
-          nonce: proof.nonce,
+          nonce,
+          ref: referral(),
         });
+        if (!linking) {
+          previous.current = publicKey.toLowerCase();
+          wallet?.activate(signer, publicKey);
+          change("");
+        }
       } else {
         const prefix = linking ? "wallets/link" : "auth";
         const { input, nonce } = await api<{ input: SignInput; nonce: string }>(
@@ -377,7 +415,8 @@ function Frame({
 
       const validated = await refetch();
       if (
-        validated.data?.signedWallet !== publicKey ||
+        validated.data?.signedWallet !==
+          ("ethereum" in signer ? publicKey.toLowerCase() : publicKey) ||
         !signer.accounts().includes(publicKey)
       ) {
         await api("auth/logout", {});
@@ -448,8 +487,8 @@ function Frame({
         logout,
         toast,
         busy,
-        installed: wallet && !!wallet.options.length,
-        walletNames: wallet?.options.map((o) => o.name),
+        installed:
+          wallet && !!(wallet.options.length || wallet.ethereum.length),
       }}
     >
       <WalletBridge publish={publish} />
@@ -488,7 +527,11 @@ function Frame({
                 <Avatar address={me.walletAddress} />
                 <span className="memberAddr">{me.label}</span>
                 <span className="memberXp">{me.xp} XP</span>
-                <span className="desktop">{me.sol?.toFixed(2) ?? "—"} SOL</span>
+                {me.primarySolanaWallet && (
+                  <span className="desktop">
+                    {me.sol?.toFixed(2) ?? "—"} SOL
+                  </span>
+                )}
               </button>
             ) : (
               <button
@@ -601,6 +644,11 @@ function Frame({
               <Link href="/lab">Lab</Link>
             </div>
           </div>
+          <div className="row">
+            <Link href="/security">{t("Безопасность", "Security")}</Link>
+            <Link href="/privacy">{t("Приватность", "Privacy")}</Link>
+            <Link href="/terms">{t("Условия", "Terms")}</Link>
+          </div>
           <p>
             {t(
               "Аналитика для справки. Не является финансовой рекомендацией. Sandbox использует тестовые кредиты. Devnet работает с тестовыми токенами.",
@@ -648,7 +696,7 @@ function Frame({
               <button onClick={openLink} disabled={!!me.viewAs}>
                 {t("Привязать кошелёк", "Link another wallet")}
               </button>
-              <p>{me.sol ?? "—"} SOL</p>
+              {me.primarySolanaWallet && <p>{me.sol ?? "—"} SOL</p>}
               <Link href="/profile" onNavigate={closeMenu}>
                 {t("Профиль", "Profile")}
               </Link>
@@ -663,11 +711,47 @@ function Frame({
               </button>
             </>
           ) : (
-            <WalletChooser
+            <MultiWalletModal
               key={modal}
               wallet={wallet}
               linking={modal === "link"}
               close={closeMenu}
+              external={async (provider, chainFamily, result) => {
+                if (signing.current) return;
+                signing.current = true;
+                setBusy(true);
+                try {
+                  const linking = modal === "link";
+                  const r = await api<{ address: string }>(
+                    linking ? "wallets/link/verify" : "wallets/auth/verify",
+                    { provider, chainFamily, ...result },
+                  );
+                  if (!linking) {
+                    client.removeQueries({
+                      predicate: (q) => q.queryKey[0] !== "auth/me",
+                    });
+                    const current = await refetch();
+                    if (current.data?.signedWallet !== r.address)
+                      throw Error("Session changed");
+                    if (!current.data.username) claim(true);
+                    if (path === "/connect")
+                      location.assign(
+                        localDestination(
+                          new URLSearchParams(location.search).get("next"),
+                        ),
+                      );
+                  }
+                  await client.invalidateQueries();
+                  setModal("");
+                  change("");
+                  notify.success(
+                    provider + " · " + (linking ? "Linked" : "Verified"),
+                  );
+                } finally {
+                  signing.current = false;
+                  setBusy(false);
+                }
+              }}
               authorize={authorize}
             />
           )}

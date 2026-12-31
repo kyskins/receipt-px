@@ -10,6 +10,9 @@ let nextMaintenance = 0;
 async function maintain() {
   if (Date.now() < nextMaintenance) return;
   nextMaintenance = Date.now() + 60000;
+  await db.walletValuationCache.deleteMany({
+    where: { expiresAt: { lt: new Date() } },
+  });
   await (await import("./leaderboard")).refreshBoard(db, false);
   const members = await db.squadMember.findMany({
     where: {

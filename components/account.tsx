@@ -256,7 +256,7 @@ export function Account({ u }: { u: Profile }) {
     { run, busy } = useAction(),
     [pins, pin] = useState(u.pinnedAchievements),
     [all, mode] = useState(false),
-    [key, select] = useState(u.walletAddress),
+    [key, select] = useState(u.primarySolanaWallet ?? ""),
     q = useData<{
       total: string;
       addresses: string[];
@@ -276,23 +276,33 @@ export function Account({ u }: { u: Profile }) {
     <>
       <section className="split tight">
         <div className="stack">
-          <VerifiedBalance />
           <PortfolioPanel />
-          <Suggested />
-          <div className="box stack">
-            <h2>{t("Чек SOL", "SOL receipt")}</h2>
-            <WalletSelector all={all} setAll={mode} select={select} />
-            <b className="bigMono">{amount ? formatSol(amount) : "—"} SOL</b>
-            <State loading={q.isLoading} error={q.error} retry={q.refetch} />
-            <Link
-              href={
-                "/receipt?" +
-                (all ? "all=1" : "wallet=" + (key || u.walletAddress))
-              }
-            >
-              {t("Напечатать чек", "Print a receipt")} →
-            </Link>
-          </div>
+          <VerifiedBalance />
+          {u.primarySolanaWallet && (
+            <>
+              <Suggested />
+              <div className="box stack">
+                <h2>{t("Чек SOL", "SOL receipt")}</h2>
+                <WalletSelector all={all} setAll={mode} select={select} />
+                <b className="bigMono">
+                  {amount ? formatSol(amount) : "—"} SOL
+                </b>
+                <State
+                  loading={q.isLoading}
+                  error={q.error}
+                  retry={q.refetch}
+                />
+                <Link
+                  href={
+                    "/receipt?" +
+                    (all ? "all=1" : "wallet=" + (key || u.walletAddress))
+                  }
+                >
+                  {t("Напечатать чек", "Print a receipt")} →
+                </Link>
+              </div>
+            </>
+          )}
         </div>
         <div className="box stack">
           <h2>
@@ -394,8 +404,8 @@ export function Account({ u }: { u: Profile }) {
             defaultChecked={u.showWalletsPublic}
           />{" "}
           {t(
-            "Публиковать адреса Solana и разрешить поиск по ним",
-            "Publish Solana addresses and allow wallet search",
+            "Публиковать адреса кошельков и разрешить поиск по ним",
+            "Publish wallet addresses and allow wallet search",
           )}
         </label>
         <label>
@@ -431,6 +441,11 @@ export function UserCard({ handle }: { handle: string }) {
         win?: number;
         publicKeys: boolean;
         addresses?: string[];
+        walletGroups?: { family: string; displayAddress: string }[];
+        breakdown?: {
+          shares: { label: string; pct: number }[];
+          tokens: { label: string; pct: number }[];
+        };
         profit?: { network: string; value: number }[];
         replays: { slug: string; network: string; mode: string }[];
       }
@@ -535,20 +550,27 @@ export function UserCard({ handle }: { handle: string }) {
           />
           {tab === "Overview" && (
             <section className="box stack">
-              <small>SOLANA · {u.position ? "#" + u.position : "—"}</small>
-              <strong className="pxNumber">
-                {u.showBalance
-                  ? (u.usdt?.toLocaleString("en-US", {
-                      maximumFractionDigits: 2,
-                    }) ?? "—") + " USDT"
-                  : t("СКРЫТО", "HIDDEN")}
-              </strong>
+              <small>MULTI-CHAIN · {u.position ? "#" + u.position : "—"}</small>
+              {!u.showBalance && <strong>{t("СКРЫТО", "HIDDEN")}</strong>}
               <div className="row">
                 <span>ROI 30d · {u.roi == null ? "—" : pct(u.roi)}</span>
                 <span>
                   Win rate · {u.win == null ? "—" : u.win.toFixed(1) + "%"}
                 </span>
               </div>
+              {u.breakdown &&
+                [u.breakdown.shares, u.breakdown.tokens].map((group, i) => (
+                  <div key={i} className="allocation">
+                    <small>{i ? "TOP ASSETS" : "NETWORKS"}</small>
+                    {group?.map((x) => (
+                      <div key={x.label}>
+                        <span>{x.label}</span>
+                        <meter min={0} max={100} value={x.pct} />
+                        <b>{x.pct}%</b>
+                      </div>
+                    ))}
+                  </div>
+                ))}
               {u.profit?.map((p) => (
                 <small key={p.network}>
                   {p.network} · P&L {p.value.toFixed(2)}{" "}
@@ -560,9 +582,14 @@ export function UserCard({ handle }: { handle: string }) {
           {tab === "Wallets" && (
             <div className="box stack">
               <b>{u.publicKeys ? "PUBLIC" : "PRIVATE"}</b>
-              {u.addresses?.map((a) => (
-                <code key={a}>{a}</code>
-              ))}
+              {u.walletGroups
+                ?.sort((a, b) => a.family.localeCompare(b.family))
+                .map((a) => (
+                  <div className="between" key={a.displayAddress}>
+                    <small>{a.family}</small>
+                    <CopyText text={a.displayAddress} />
+                  </div>
+                ))}
             </div>
           )}
           {["Overview", "Achievements"].includes(tab) && <Cabinet user={u} />}

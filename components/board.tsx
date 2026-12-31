@@ -16,6 +16,7 @@ const tabs = [
 export function Leaders({ initial }: { initial: string }) {
   const { t } = useApp();
   const [tab, choose] = useState<(typeof tabs)[number]>("balance"),
+    [family, setFamily] = useState("ALL"),
     [period, time] = useState("All"),
     [network, chain] = useState("SANDBOX"),
     [min, setMin] = useState("10"),
@@ -27,6 +28,7 @@ export function Leaders({ initial }: { initial: string }) {
     [term, type] = useState("");
   const args = new URLSearchParams({
     tab,
+    family,
     period,
     network,
     min,
@@ -82,10 +84,26 @@ export function Leaders({ initial }: { initial: string }) {
   }
   return (
     <main className="wrap page stack">
-      <div className="between">
+      <div className="between boardHeading">
         <h1>{t("Рейтинг", "Leaderboard")}</h1>
         <small>RECEIPT.PX / {d?.total ?? "—"}</small>
       </div>
+      {tab === "balance" && (
+        <select
+          aria-label="Chain family"
+          value={family}
+          onChange={(e) => {
+            setFamily(e.target.value);
+            go(1);
+          }}
+        >
+          {["ALL", "SOLANA", "EVM", "TON", "TRON", "BITCOIN"].map((f) => (
+            <option key={f} value={f}>
+              {f === "ALL" ? t("Все сети", "All networks") : f}
+            </option>
+          ))}
+        </select>
+      )}
       <Tabs
         items={tabs}
         value={tab}
@@ -180,46 +198,54 @@ export function Leaders({ initial }: { initial: string }) {
         {["balance", "countries", "squads"].includes(tab) && (
           <small>
             {t(
-              "Публичные оценки Solana за последние 24 часа. XP и победы за всё время.",
-              "Public Solana valuations from the last 24 hours. XP and wins are lifetime totals.",
+              "Публичные оценки портфелей за последние 24 часа. XP и победы за всё время.",
+              "Public portfolio valuations from the last 24 hours. XP and wins are lifetime totals.",
             )}
           </small>
         )}
       </section>
-      <State
-        error={q.error}
-        loading={q.isLoading}
-        retry={q.refetch}
-        empty={
-          d && !d.rows.length
-            ? t("Пока нет подходящих результатов.", "No eligible results yet.")
-            : ""
-        }
-      />
-      {d && (
-        <>
-          <div className="boardTable">{d.rows.map(row)}</div>
-          {d.mine && (
-            <div className="myPlace">
-              {row(d.mine)}
-              <button onClick={() => go(0)}>
-                {t("Показать моё место", "Show around me")}
+      <div className="stack boardResults">
+        <State
+          error={q.error}
+          loading={q.isLoading}
+          retry={q.refetch}
+          empty={
+            d && !d.rows.length
+              ? t(
+                  "Пока нет подходящих результатов.",
+                  "No eligible results yet.",
+                )
+              : ""
+          }
+        />
+        {d && (
+          <>
+            <div className="boardTable">{d.rows.map(row)}</div>
+            {d.mine && (
+              <div className="myPlace">
+                {row(d.mine)}
+                <button onClick={() => go(0)}>
+                  {t("Показать моё место", "Show around me")}
+                </button>
+              </div>
+            )}
+            <div className="between">
+              <button disabled={d.page <= 1} onClick={() => go(d.page - 1)}>
+                ←
+              </button>
+              <span>
+                {d.page} / {d.pages}
+              </span>
+              <button
+                disabled={d.page >= d.pages}
+                onClick={() => go(d.page + 1)}
+              >
+                →
               </button>
             </div>
-          )}
-          <div className="between">
-            <button disabled={d.page <= 1} onClick={() => go(d.page - 1)}>
-              ←
-            </button>
-            <span>
-              {d.page} / {d.pages}
-            </span>
-            <button disabled={d.page >= d.pages} onClick={() => go(d.page + 1)}>
-              →
-            </button>
-          </div>
-        </>
-      )}
+          </>
+        )}
+      </div>
     </main>
   );
 }

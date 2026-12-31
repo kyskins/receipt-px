@@ -1,9 +1,12 @@
 import "server-only";
 import { NextRequest } from "next/server";
 import { z } from "zod";
-import bs58 from "bs58";
-import { walletAddress, verifySignature } from "./wallet";
-
+import { walletAddress } from "./wallet";
+import { families, type Challenge } from "./chains/types";
+import { registry } from "./chains/registry";
+import { freshChallenge } from "./chains/proofs";
+import { asJson } from "./db";
+import { verifyMessage, getAddress, isHex } from "viem";
 import { atomic, db, Fault, post } from "./db";
 import { env } from "./env";
 import {
@@ -22,24 +25,30 @@ import { ensureCapacity } from "./wallets";
 import { evaluateAndAward } from "./achievements";
 import { publicName } from "./game-config";
 import { balance } from "./providers";
-import { inputFor } from "./siws";
-import {
-  verifySignIn,
-  createSignInMessageText,
-} from "@solana/wallet-standard-util";
+const args = z
+  .object({
+    chainFamily: z.enum(families).default("SOLANA"),
+    network: z.string().max(40).optional(),
+    intent: z.enum(["LOGIN", "LINK"]).optional(),
+    address: z.string().max(100).optional(),
+    publicKey: z.string().max(100).optional(),
+  })
+  .strict();
+const verification = args.extend({
+  nonce: z.string().regex(/^[a-f0-9]{64}$/),
+  signature: z.string().min(2).max(8192),
+  ref: z.string().max(40).optional(),
+  provider: z.string().trim().max(64).optional(),
+  format: z.enum(["siws", "ocms-v0", "ocms-v1"]).optional(),
+  proof: z.unknown().optional(),
+});
 export async function auth(req: NextRequest, path: string, body: unknown) {
   const info = metadata(req),
     token = req.cookies.get(sessionName)?.value;
-  const linking = path.startsWith("POST wallets/link/");
-  const link = linking ? await validateSession(token) : null;
-  if (linking && !link) throw new Fault("Sign in first", 401);
-  if (linking) path = path.replace("wallets/link/", "auth/");
   if (path === "GET auth/me") {
     const s = await validateSession(token);
     if (!s) return json(null);
-    const { walletAddress, role, id, lastSeenAt } = s.user;
-    if (!s.viewAsId && Date.now() - lastSeenAt.getTime() > 300000)
-      await db.user.update({ where: { id }, data: { lastSeenAt: new Date() } });
+    const { walletAddress, role, id } = s.user;
     return json({
       id,
       walletAddress,
@@ -68,7 +77,13 @@ export async function auth(req: NextRequest, path: string, body: unknown) {
         orderBy: { createdAt: "desc" },
         select: { id: true, content: true },
       }),
-      ...(await balance(walletAddress)),
+      primarySolanaWallet: s.user.primarySolanaWallet,
+      ...(s.user.primarySolanaWallet &&
+      (await db.chainConfig.count({
+        where: { id: "solana", isEnabled: true, supportsValuation: true },
+      }))
+        ? await balance(s.user.primarySolanaWallet)
+        : { sol: null }),
     });
   }
   if (path === "POST auth/logout") {
@@ -79,119 +94,190 @@ export async function auth(req: NextRequest, path: string, body: unknown) {
       });
     return sessionCookie(json({ ok: true }), "");
   }
-  if (!["POST auth/nonce", "POST auth/verify"].includes(path))
+  const issuing = path.endsWith("/nonce");
+  if (!/^POST (?:auth|wallets\/(?:auth|link))\/(nonce|verify)$/.test(path))
     throw new Fault("Not found", 404);
-  await limit(path + info.ip, 30);
-  if (path === "POST auth/nonce") {
-    const { publicKey } = z
-      .object({ publicKey: walletAddress })
-      .strict()
-      .parse(body);
-    if (
-      await db.blockedWallet.findUnique({ where: { walletAddress: publicKey } })
-    )
-      throw new Fault("Wallet blocked", 403);
-    const createdAt = new Date(),
-      expiresAt = new Date(+createdAt + 300000),
-      nonce = secret();
-    const input = inputFor(
-      env().APP_ORIGIN,
-      publicKey,
-      nonce,
-      createdAt,
-      expiresAt,
-      link?.user.walletAddress,
-      env().SIWS_CHAIN_ID,
-    );
+  await limit("siwx:" + info.ip, 50);
+  const verify = issuing ? null : verification.parse(body),
+    a = verify ?? args.parse(body);
+  const linking =
+    path.startsWith("POST wallets/link/") || (issuing && a.intent === "LINK");
+  const intent = linking ? "LINK" : "LOGIN";
+  if (a.intent && intent !== a.intent) throw new Fault("Invalid intent");
+  const actor = await validateSession(token),
+    link = linking ? actor : null;
+  if (linking && (!link || link.viewAsId))
+    throw new Fault("Sign in first", 401);
+  if (actor) await limit("siwx-user:" + actor.userId, 40);
+  const family = a.chainFamily,
+    adapter = registry[family],
+    raw = a.address ?? a.publicKey ?? "";
+  const pendingTon = issuing && family === "TON" && !raw;
+  if (a.publicKey && a.address) throw new Fault("One address required");
+  let identity;
+  try {
+    identity = pendingTon
+      ? { addressCanonical: "", displayAddress: "" }
+      : adapter.normalize(raw.trim());
+  } catch {
+    throw new Fault("Invalid address or network");
+  }
+  const publicKey = identity.addressCanonical;
+  if (family === "SOLANA") walletAddress.parse(publicKey);
+  const pair = { chainFamily: family, addressCanonical: publicKey };
+  if (
+    await db.blockedWallet.findUnique({
+      where: { chainFamily_addressCanonical: pair },
+    })
+  )
+    throw new Fault("Wallet blocked", 403);
+  const row = verify
+    ? await db.walletNonce.findUnique({ where: { nonce: verify.nonce } })
+    : null;
+  const network =
+    a.network ??
+    row?.network ??
+    (family === "SOLANA"
+      ? env().SIWS_CHAIN_ID
+      : family === "EVM"
+        ? "ethereum"
+        : family.toLowerCase());
+  const sol = family === "SOLANA";
+  if (sol && network !== env().SIWS_CHAIN_ID)
+    throw new Fault("Wallet network mismatch", 401);
+  const id = sol ? "solana" : network;
+  const chains = await db.chainConfig.findMany({
+    where: { chainFamily: family, isEnabled: true, isTestnet: false },
+    orderBy: { sortOrder: "asc" },
+  });
+  const chain = chains.find((x) => x.id === id && x.supportsAuth);
+  if (!chain) throw new Fault("Network sign-in disabled", 403);
+  const issuedAt = row?.createdAt ?? new Date(),
+    expirationTime = new Date(+issuedAt + 300000),
+    nonce = verify?.nonce ?? secret();
+  const challenge: Challenge = {
+    address: publicKey,
+    network,
+    origin: env().APP_ORIGIN,
+    chainId: chain.chainIdNumeric ?? undefined,
+    issuedAt,
+    expirationTime,
+    nonce,
+    linkTo: link?.user.walletAddress,
+  };
+  const { message, input } = adapter.auth.challenge(challenge);
+  const payloadJson = asJson({
+    domain: new URL(challenge.origin).host,
+    uri: challenge.origin,
+    message,
+    linkTo: challenge.linkTo,
+    ...(input ?? {}),
+  });
+  if (!verify) {
     await db.walletNonce.create({
       data: {
+        ...pair,
         walletAddress: publicKey,
         nonce,
-        payloadJson: input,
-        purpose: link ? "LINK" : "LOGIN",
-        linkUserId: link?.userId,
+        network,
+        intent,
+        purpose: intent,
         linkSessionId: link?.id,
-        createdAt,
-        expiresAt,
+        linkUserId: link?.userId,
+        payloadJson,
+        createdAt: issuedAt,
+        expiresAt: expirationTime,
       },
     });
-    return json({ input, nonce });
+    return json({ nonce, input, message, network, issuedAt, expirationTime });
   }
-  const { publicKey, signature, nonce, ref, provider, format } = z
+  const stored = z
     .object({
-      publicKey: walletAddress,
-      signature: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{64,90}$/),
-      nonce: z.string().regex(/^[a-f0-9]{64}$/),
-      format: z.enum(["siws", "ocms-v0", "ocms-v1"]).default("siws"),
-      provider: z
-        .enum([
-          "PHANTOM",
-          "BACKPACK",
-          "SOLFLARE",
-          "LEDGER",
-          "METAMASK",
-          "OTHER",
-        ])
-        .default("OTHER"),
-      ref: z.string().max(40).optional(),
+      uri: z.string(),
+      message: z.string(),
+      linkTo: z.string().optional(),
     })
-    .strict()
-    .parse(body);
-  const challenge = await db.walletNonce.findUnique({ where: { nonce } }),
-    sig = bs58.decode(signature);
+    .safeParse(row?.payloadJson);
   if (
-    !challenge ||
-    challenge.purpose !== (link ? "LINK" : "LOGIN") ||
-    challenge.linkSessionId !== (link?.id ?? null) ||
-    challenge.linkUserId !== (link?.userId ?? null) ||
-    challenge.walletAddress !== publicKey ||
-    challenge.usedAt ||
-    +challenge.expiresAt - +challenge.createdAt !== 300000 ||
-    +challenge.createdAt > Date.now() + 30000 ||
-    challenge.expiresAt <= new Date() ||
-    Math.abs(Date.now() - +challenge.createdAt) > 600000
+    !row ||
+    !freshChallenge(row) ||
+    row.chainFamily !== family ||
+    row.network !== network ||
+    row.purpose !== intent ||
+    row.intent !== intent ||
+    row.linkSessionId !== (link?.id ?? null) ||
+    row.linkUserId !== (link?.userId ?? null) ||
+    (row.addressCanonical !== publicKey &&
+      !(family === "TON" && row.addressCanonical === "")) ||
+    !stored.success ||
+    stored.data.uri !== challenge.origin ||
+    stored.data.message !== message ||
+    stored.data.linkTo !== challenge.linkTo
   )
     throw new Fault("Expired or invalid challenge", 401);
-  const input = inputFor(
-    env().APP_ORIGIN,
-    publicKey,
-    nonce,
-    challenge.createdAt,
-    challenge.expiresAt,
-    link?.user.walletAddress,
-    env().SIWS_CHAIN_ID,
-  );
-  const message = createSignInMessageText(input);
   if (
-    !verifySignature(message, publicKey, sig, format) ||
-    (format === "siws" &&
-      !verifySignIn(input, {
-        account: {
-          address: publicKey,
-          publicKey: bs58.decode(publicKey),
-          chains: [input.chainId],
-          features: ["solana:signIn"],
-        },
-        signature: sig,
-        signedMessage: new TextEncoder().encode(message),
-      }))
+    !(await adapter.auth
+      .verify(challenge, verify.signature, sol ? verify.format : verify.proof)
+      .catch(() => false))
   )
-    throw new Fault("Invalid signature", 401);
+    throw new Fault(
+      family === "BITCOIN"
+        ? "Unsupported Bitcoin proof or invalid signature"
+        : "Invalid signature",
+      401,
+    );
+  const contract =
+    family === "EVM" &&
+    isHex(verify.signature) &&
+    !(await verifyMessage({
+      address: getAddress(publicKey),
+      message,
+      signature: verify.signature,
+    }).catch(() => false));
+  const ref = verify.ref,
+    providerName = verify.provider ?? "Other";
+  const provider = z
+    .enum(["PHANTOM", "BACKPACK", "SOLFLARE", "LEDGER", "METAMASK", "OTHER"])
+    .catch("OTHER")
+    .parse(providerName.toUpperCase());
+  const fields = {
+    ...pair,
+    chain: contract ? "EIP1271:" + network : family,
+    displayAddress: identity.displayAddress,
+    providerName,
+    walletProvider: provider,
+    enabledNetworks: contract ? [network] : chains.map((c) => c.id),
+    verifiedAt: new Date(),
+    loginEnabled: true,
+  };
   const session = newSession();
   const result = await atomic(async (t) => {
     const used = await t.walletNonce.updateMany({
       where: { nonce, usedAt: null, expiresAt: { gt: new Date() } },
-      data: { usedAt: new Date() },
+      data: { usedAt: new Date(), ...pair, walletAddress: publicKey },
     });
     if (used.count !== 1) throw new Fault("Nonce used", 401);
     if (
       await t.blockedWallet.findUnique({ where: { walletAddress: publicKey } })
     )
       throw new Fault("Wallet blocked", 403);
+    if (
+      !(await t.chainConfig.count({
+        where: {
+          id,
+          isEnabled: true,
+          supportsAuth: true,
+          updatedAt: chain.updatedAt,
+        },
+      }))
+    )
+      throw new Fault("Network changed", 409);
     const linked = await t.linkedWallet.findUnique({
       where: { walletAddress: publicKey },
       include: { user: true },
     });
+    if (linked && linked.chain !== fields.chain)
+      throw new Fault("Account belongs to another network", 409);
     if (link) {
       const live = await validateSession(token, t);
       if (
@@ -201,6 +287,15 @@ export async function auth(req: NextRequest, path: string, body: unknown) {
         live.user.walletAddress !== link.user.walletAddress
       )
         throw new Fault("Session changed", 403);
+      if (
+        linked &&
+        !linked.loginEnabled &&
+        linked.userId === live.userId &&
+        linked.isVerified
+      ) {
+        await t.linkedWallet.update({ where: { id: linked.id }, data: fields });
+        return true;
+      }
       if (linked || env().ADMIN_WALLETS.includes(publicKey))
         throw new Fault(
           "Wallet already linked or reserved. Unlink it in the original profile or contact support.",
@@ -209,12 +304,24 @@ export async function auth(req: NextRequest, path: string, body: unknown) {
       const count = await ensureCapacity(t, live.userId, live.user.tier);
       await t.user.update({
         where: { id: live.userId },
-        data: { cachedBalanceAt: null, cachedBalanceUsdt: null },
+        data: {
+          cachedBalanceAt: null,
+          cachedBalanceUsdt: null,
+          ...(sol && !live.user.primarySolanaWallet
+            ? { primarySolanaWallet: publicKey }
+            : {}),
+        },
       });
       await t.portfolioAddress.deleteMany({
         where: {
           userId: live.userId,
-          chain: "SOL",
+          chain: sol
+            ? "SOL"
+            : family === "EVM"
+              ? "ETH"
+              : family === "BITCOIN"
+                ? "BTC"
+                : family,
           address: publicKey,
           verified: false,
         },
@@ -224,19 +331,23 @@ export async function auth(req: NextRequest, path: string, body: unknown) {
           userId: live.userId,
           walletAddress: publicKey,
           isVerified: true,
-          verifiedAt: new Date(),
-          walletProvider: provider,
+          ...fields,
         },
       });
       await evaluateAndAward(t, live.userId, "MULTI_WALLET", count >= 1);
       return true;
     }
     const old = linked?.user;
+    if (linked && !linked.loginEnabled)
+      throw new Fault(
+        "Sign in with the original wallet, then confirm this link in Profile",
+        409,
+      );
     if (linked && !linked.isVerified) return false;
     if (linked)
       await t.linkedWallet.update({
         where: { id: linked.id },
-        data: { lastUsedAt: new Date(), walletProvider: provider },
+        data: { lastUsedAt: new Date(), ...fields },
       });
     if (old && !active(old)) return false;
     const referredById =
@@ -260,13 +371,13 @@ export async function auth(req: NextRequest, path: string, body: unknown) {
           data: {
             walletAddress: publicKey,
             primaryWalletAddress: publicKey,
+            primarySolanaWallet: sol ? publicKey : null,
             linkedWallets: {
               create: {
                 walletAddress: publicKey,
                 isPrimary: true,
                 isVerified: true,
-                verifiedAt: new Date(),
-                walletProvider: provider,
+                ...fields,
               },
             },
             role: env().ADMIN_WALLETS.includes(publicKey)
@@ -294,11 +405,15 @@ export async function auth(req: NextRequest, path: string, body: unknown) {
       },
     });
     await t.eventLog.create({
-      data: { kind: "LOGIN", userId: user.id, detail: "SIWS · Ed25519" },
+      data: {
+        kind: "LOGIN",
+        userId: user.id,
+        detail: sol ? "SIWS · Ed25519" : family + " · " + network,
+      },
     });
     return true;
   });
   if (!result) throw new Fault("Account restricted", 403);
   if (link) return json({ ok: true });
-  return sessionCookie(json({ ok: true }), session);
+  return sessionCookie(json({ ok: true, address: publicKey }), session);
 }

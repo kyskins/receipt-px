@@ -3,7 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { TestTokens } from "./test-tokens";
-import { api, useApp, useAction } from "./shell";
+import { api, useApp, useAction, type Translate } from "./shell";
 import { State } from "./ui";
 import { Tabs } from "./ui/pixel";
 import { amounts, modes, type Action } from "@/lib/stakes/settings";
@@ -23,6 +23,7 @@ type Match = {
   reason: string | null;
   min: number | null;
   max: number | null;
+  entryExpired: boolean;
   joinDeadline: string;
   resolveDeadline: string;
   endsAt: string | null;
@@ -45,9 +46,32 @@ type Phantom = {
   connect: () => Promise<{ publicKey: { toString: () => string } }>;
   signAndSendTransaction: (tx: Transaction) => Promise<{ signature: string }>;
 };
+function stakeError(e: unknown, t: Translate) {
+  const message =
+    typeof e === "object" && e && "message" in e ? String(e.message) : "";
+  if (/Insufficient Devnet SOL|insufficient funds for fee/i.test(message))
+    return t(
+      "Не хватает Devnet SOL. Нажмите «Получить тестовые токены» или пополните баланс через Solana Faucet.",
+      "Not enough Devnet SOL. Use Get Test Tokens or top up via Solana Faucet.",
+    );
+  if (message === "Insufficient TEST SPL")
+    return t(
+      "Не хватает TEST SPL. Нажмите «Получить тестовые токены» или уменьшите взнос.",
+      "Not enough TEST SPL. Use Get Test Tokens or choose a smaller entry.",
+    );
+  if (!message || /unexpected error|internal error/i.test(message))
+    return t(
+      "Phantom не подтвердил отправку. Сверьте аккаунт и Solana Devnet. Проверьте историю транзакций перед повтором.",
+      "Phantom did not confirm submission. Check your account and Solana Devnet. Review wallet activity before retrying.",
+    );
+  return message;
+}
+function depositKey(id: string, action: Action) {
+  return "receipt-px:stakes/" + id + "/" + action;
+}
 async function sendDevnet(m: Match, action: Action) {
   const base = "stakes/" + m.id + "/",
-    key = "receipt-px:" + base + action;
+    key = depositKey(m.id, action);
   let txSignature = sessionStorage.getItem(key);
   if (!txSignature) {
     const prepared = await api<{ transaction: string; wallet: string }>(
@@ -87,6 +111,12 @@ export function VerifiedBalance() {
       api<{
         at: string;
         totalVerifiedUsdt: number;
+        networks: string[];
+        partialErrors: string[];
+        demo: boolean;
+        excludedAssets: {
+          item: { symbol: string; balanceRaw: string; excludeReason?: string };
+        }[];
         usdtUsd: number;
         estimated: boolean;
         addresses: string[];
@@ -102,7 +132,18 @@ export function VerifiedBalance() {
   return (
     <section className="box stack">
       <div className="between">
-        <small>VERIFIED / SOLANA</small>
+        <small>
+          {!d
+            ? "—"
+            : d.demo
+              ? "DEMO DATA"
+              : d.partialErrors.length
+                ? "PARTIAL"
+                : d.estimated
+                  ? "EST."
+                  : "VERIFIED"}{" "}
+          / MULTI-CHAIN
+        </small>
         <button
           disabled={busy || v.isFetching}
           onClick={() => void run("valuation/refresh", {})}
@@ -114,15 +155,33 @@ export function VerifiedBalance() {
       {d && (
         <>
           <strong className="pxNumber">
-            {d.totalVerifiedUsdt.toLocaleString("en-US", {
-              maximumFractionDigits: 2,
-            })}{" "}
+            {!d.networks.length
+              ? "—"
+              : d.totalVerifiedUsdt.toLocaleString("en-US", {
+                  maximumFractionDigits: 2,
+                })}{" "}
             USDT {d.estimated ? "est." : ""}
           </strong>
           <small>
-            {d.addresses.length} × SOLANA · USDT/USD {d.usdtUsd.toFixed(4)} ·{" "}
+            {d.addresses.length} × WALLET · USDT/USD {d.usdtUsd.toFixed(4)} ·{" "}
             {new Date(d.at).toLocaleTimeString()}
           </small>
+          <div className="netChips">
+            {d.networks.map((n) => (
+              <span key={n}>{n}</span>
+            ))}
+          </div>
+          {!!d.partialErrors.length && (
+            <small className="loss">
+              {t("НЕПОЛНЫЕ ДАННЫЕ", "PARTIAL DATA")} ·{" "}
+              {d.partialErrors.join(" · ")}
+            </small>
+          )}
+          {d.excludedAssets
+            .filter((x) => x.item.excludeReason === "UNCONFIRMED_MEMPOOL")
+            .map((x, i) => (
+              <small key={i}>BTC · MEMPOOL {x.item.balanceRaw} sats</small>
+            ))}
           {!!d.excludedTokens.length && (
             <details>
               <summary>
@@ -139,8 +198,8 @@ export function VerifiedBalance() {
       )}
       <p>
         {t(
-          "Проверена сеть Solana (SOL + SPL/Token-2022). Биржи и другие сети в эту сумму не входят.",
-          "Solana only (SOL + SPL/Token-2022). Exchanges and other networks are excluded.",
+          "Только подтверждённые сети. Биржи и неподключённые сети не входят.",
+          "Verified networks only. Exchanges and unlinked networks are excluded.",
         )}
       </p>
     </section>
@@ -155,7 +214,7 @@ export function Stakes({
 }) {
   const { me, t, link, login } = useApp(),
     client = useQueryClient(),
-    { busy, run } = useAction();
+    { busy, run } = useAction((e) => stakeError(e, t));
   const [mode, choose] = useState<(typeof modes)[number]>("STACK_BRACKET"),
     [stake, set] = useState(20),
     [confirm, agree] = useState(false),
@@ -180,7 +239,9 @@ export function Stakes({
       void client.invalidateQueries({ queryKey: ["devnet-grant", me?.id] });
       await q.refetch();
     } catch (e) {
-      fail(e as Error);
+      fail(new Error(stakeError(e, t)));
+      void client.invalidateQueries({ queryKey: ["devnet-grant", me?.id] });
+      void q.refetch();
     } finally {
       wait(false);
     }
@@ -207,6 +268,14 @@ export function Stakes({
                   "Player names and results are public. Test credits have no cash value and cannot be withdrawn.",
                 )}
           </p>
+          {d?.network === "SANDBOX" && mode === "ROI_DUEL" && (
+            <small>
+              {t(
+                "Для мультичейн-портфеля ROI оценивается по изменению баланса и включает внешние переводы.",
+                "Multi-chain ROI is a balance-change estimate and includes external transfers.",
+              )}
+            </small>
+          )}
           {!me ? (
             <button className="primary" onClick={login}>
               {t("Подключить кошелёк", "Connect wallet")}
@@ -234,13 +303,29 @@ export function Stakes({
               </button>
             </div>
           )}
-          {me && d?.network === "DEVNET" && d.devnetMint && d.faucetEnabled && (
-            <TestTokens
-              key={me.walletAddress}
-              wallet={me.walletAddress}
-              mint={d.devnetMint}
-            />
+          {me && d && d.network !== "SANDBOX" && !me.primarySolanaWallet && (
+            <section className="box stack">
+              <p>
+                {t(
+                  "Эскроу работает на Solana. Привяжите Solana-кошелёк в профиле.",
+                  "Escrow runs on Solana. Link a Solana wallet to enter.",
+                )}
+              </p>
+              <button className="primary" onClick={link}>
+                + Solana
+              </button>
+            </section>
           )}
+          {me?.primarySolanaWallet &&
+            d?.network === "DEVNET" &&
+            d.devnetMint &&
+            d.faucetEnabled && (
+              <TestTokens
+                key={me.primarySolanaWallet}
+                wallet={me.primarySolanaWallet}
+                mint={d.devnetMint}
+              />
+            )}
           <State loading={q.isLoading} error={q.error} retry={q.refetch} />
           {d && (
             <div className="split tight">
@@ -335,6 +420,7 @@ export function Stakes({
                   disabled={
                     busy ||
                     !confirm ||
+                    (d.network !== "SANDBOX" && !me?.primarySolanaWallet) ||
                     d.paused ||
                     stake < d.minStake ||
                     stake > d.maxStake
@@ -393,6 +479,24 @@ export function Stakes({
               {m.recent.join(" / ")}
             </p>
           )}
+          {m.network === "DEVNET" && m.actions.includes("CANCEL") && (
+            <p role="status">
+              {t(
+                "Время входа вышло. Отмените взнос, затем нажмите «Забрать выплату», чтобы вернуть токены.",
+                "Entry expired. Use Cancel entry, then Claim payout to recover your tokens.",
+              )}
+            </p>
+          )}
+          {m.network === "DEVNET" &&
+            m.actions.includes("OPPONENT") &&
+            m.entryExpired && (
+              <p role="status">
+                {t(
+                  "Время входа вышло. Если вы не вносили депозит, выберите новый матч.",
+                  "Entry expired. If you did not deposit, choose a new match.",
+                )}
+              </p>
+            )}
           {m.network === "DEVNET" && (
             <p>
               Phantom · Solana Devnet · Confirm transaction. Retry verifies the
@@ -403,7 +507,11 @@ export function Stakes({
             {m.join && !slug && (
               <button
                 className="primary"
-                disabled={!confirm || busy}
+                disabled={
+                  !confirm ||
+                  busy ||
+                  (m.network !== "SANDBOX" && !me?.primarySolanaWallet)
+                }
                 onClick={() =>
                   void run("stakes/" + m.id + "/join", { confirm }, () =>
                     agree(false),
@@ -413,16 +521,24 @@ export function Stakes({
                 {t("Войти за", "Join for")} {m.amount}
               </button>
             )}
-            {m.actions.map((a) => (
-              <button
-                key={a}
-                disabled={busy || pending}
-                onClick={() => void execute(m, a)}
-              >
-                {t(...names[a])}
-                {m.network === "DEVNET" ? " · Phantom" : ""}
-              </button>
-            ))}
+            {m.actions
+              .filter(
+                (a) =>
+                  (a !== "CREATOR" && a !== "OPPONENT") ||
+                  !m.entryExpired ||
+                  (typeof window !== "undefined" &&
+                    sessionStorage.getItem(depositKey(m.id, a))),
+              )
+              .map((a) => (
+                <button
+                  key={a}
+                  disabled={busy || pending}
+                  onClick={() => void execute(m, a)}
+                >
+                  {t(...names[a])}
+                  {m.network === "DEVNET" ? " · Phantom" : ""}
+                </button>
+              ))}
             {m.endsAt && !slug && (
               <Link className="btn" href={"/b4b/" + m.slug}>
                 Arena ↗

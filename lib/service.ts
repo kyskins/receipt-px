@@ -1,4 +1,9 @@
-import { assertAllowedWallets } from "./wallets";
+import { normalizeAddress, detectChainFromAddress } from "./chains/address";
+import { families } from "./chains/types";
+import { evaluate } from "./valuation/multichain";
+import { z } from "zod";
+import type { PortfolioPrint } from "./live";
+import { verifiedWallets, assertAllowedWallets } from "./wallets";
 import "server-only";
 import { aggregate, commitReceipt, decorations, analysisSet } from "./ranks";
 import { victory } from "./streaks";
@@ -172,6 +177,99 @@ export async function printSol(
     addresses,
   );
 }
+function publicPortfolio(r: Receipt): BalanceSlip {
+  const m = r.metricsJson as unknown as PortfolioPrint;
+  return {
+    kind: "balance",
+    slug: r.slug,
+    verdictStamp: m.status,
+    hideUsd: r.hideUsd,
+    decor: decorations(r),
+    portfolio: {
+      ...m,
+      amount: r.hideUsd ? null : m.amount,
+      tokens: r.hideUsd ? [] : m.tokens,
+    },
+    metricsJson: {
+      wallet: "",
+      verified: r.isVerifiedOwner,
+      market: null,
+      time: m.time,
+      lamports: null,
+      slot: 0,
+    },
+  };
+}
+export async function printPortfolio(body: unknown, p: Policy, u?: User) {
+  allowed(p, "receipts");
+  const x = z
+    .object({
+      wallet: z.string().trim().max(100).optional(),
+      family: z.enum(families).optional(),
+      network: z.string().max(40).optional(),
+      all: z.boolean().default(false),
+      hideUsd: z.boolean().default(false),
+    })
+    .strict()
+    .parse(body);
+  const keys = u ? await verifiedWallets(db, u.id) : [];
+  if (x.all && !keys.length) throw new Fault("Sign in first", 401);
+  const raw = x.wallet || u?.walletAddress || "";
+  const detected = detectChainFromAddress(raw),
+    f = x.family ?? (detected.length === 1 ? detected[0] : undefined);
+  if (!x.all && (!f || !detected.includes(f)))
+    throw new Fault("Check your address and choose a network");
+  const a = x.all ? null : normalizeAddress(f!, raw);
+  const owned = a
+    ? keys.find(
+        (k) =>
+          k.chainFamily === a.chainFamily &&
+          k.addressCanonical === a.addressCanonical,
+      )
+    : null;
+  const wallets = a ? [owned ?? a] : keys,
+    lookup = !!a && !owned;
+  await assertAllowedWallets(
+    db,
+    wallets.map((w) => w.addressCanonical),
+  );
+  const v = await evaluate(wallets, { network: x.network });
+  const m: PortfolioPrint = {
+    networks: v.networks,
+    tokens: v.tokens,
+    amount: v.networks.length ? v.totalVerifiedUsdt : null,
+    time: v.at,
+    status:
+      [
+        lookup ? "UNVERIFIED / LOOKUP" : "",
+        v.demo ? "DEMO DATA" : "",
+        v.hasPartialData ? "PARTIAL" : "",
+        v.estimated ? "EST." : "",
+      ]
+        .filter(Boolean)
+        .join(" · ") || "VERIFIED",
+  };
+  if (v.demo || !v.complete) m.status = m.status || "PARTIAL";
+  return publicPortfolio(
+    await commitReceipt(
+      {
+        slug: slug(),
+        timeframe: "MULTI",
+        walletAddress: v.addresses[0],
+        hideUsd: x.hideUsd,
+        metricsJson: asJson(m),
+        topTradesJson: [],
+        createdByUserId: lookup ? null : u?.id,
+        verdictStamp: m.status,
+      },
+      v.addresses,
+      lookup ? undefined : u,
+      undefined,
+      v,
+      lookup,
+    ),
+  );
+}
 export async function receipt(id: string) {
   const r = await db.receipt.findFirst({
     where: {
@@ -187,7 +285,8 @@ export async function receipt(id: string) {
     include: { creator: { select: { showBalancePublic: true } } },
   });
   if (!r) throw new Fault("Receipt unavailable", 404);
-  if (r.isVerifiedOwner && !r.creator?.showBalancePublic) r.hideUsd = true;
+  if (r.creator && !r.creator.showBalancePublic) r.hideUsd = true;
+  if (r.timeframe === "MULTI") return publicPortfolio(r);
   if (r.timeframe === "SOL") return publicSol(r);
   const out = safeReceipt(r);
   const hidden = await db.tokenModeration.findMany({
@@ -238,9 +337,9 @@ export async function printReceipt(
 }
 export const duration = (frame: Frame) =>
   frame === "24h" ? 86400000 : frame === "7d" ? 604800000 : 2592000000;
-function clean(m: unknown) {
+function clean(m: unknown, hideUsd: boolean) {
   if (!m) return null;
-  const v = projectMetrics(m as Metrics, "", false);
+  const v = projectMetrics(m as Metrics, "", hideUsd);
   return {
     ...v,
     coins: v.coins.slice(0, 1),
@@ -249,6 +348,8 @@ function clean(m: unknown) {
   };
 }
 export function publicBattle(b: Battle): Match {
+  // Public feeds can load snapshots without their owners' current privacy flags.
+  const hideUsd = !!(b.creatorUserId || b.opponentUserId);
   return {
     slug: b.slug,
     status: b.status,
@@ -269,10 +370,10 @@ export function publicBattle(b: Battle): Match {
     flagsJson: (b.flagsJson ?? []) as string[],
     startsAt: b.startsAt.toISOString(),
     endsAt: b.endsAt.toISOString(),
-    startSnapshotA: clean(b.startSnapshotA),
-    startSnapshotB: clean(b.startSnapshotB),
-    endSnapshotA: clean(b.endSnapshotA),
-    endSnapshotB: clean(b.endSnapshotB),
+    startSnapshotA: clean(b.startSnapshotA, hideUsd),
+    startSnapshotB: clean(b.startSnapshotB, hideUsd),
+    endSnapshotA: clean(b.endSnapshotA, hideUsd),
+    endSnapshotB: clean(b.endSnapshotB, hideUsd),
   };
 }
 async function pair(
@@ -354,6 +455,9 @@ export async function instant(
 export async function join(id: string, u: User, p: Policy) {
   allowed(p, "challenges");
   allowed(p, "battles");
+  if (!u.primarySolanaWallet)
+    throw new Fault("Link Solana for historical P&L", 409);
+  u = { ...u, walletAddress: u.primarySolanaWallet };
   const b = await db.battle.findFirst({
     where: { slug: id, status: "PENDING", simulated: false },
   });
@@ -582,7 +686,7 @@ export async function battle(id: string) {
       squadMember: { select: { squad: { select: { tag: true } } } },
     },
   });
-  if (users.some((u) => u.status === "SHADOWBANNED"))
+  if (users.some((u) => !["ACTIVE", "VIP"].includes(u.status)))
     throw new Fault("Battle not found", 404);
   const names: Record<string, string> = {};
   for (const u of users)
@@ -653,8 +757,8 @@ export async function leaders(frame: Frame): Promise<Ranked[]> {
 }
 export const visibleBattle = {
   NOT: [
-    { creator: { status: "SHADOWBANNED" as const } },
-    { opponent: { status: "SHADOWBANNED" as const } },
+    { creator: { status: { notIn: ["ACTIVE" as const, "VIP" as const] } } },
+    { opponent: { status: { notIn: ["ACTIVE" as const, "VIP" as const] } } },
   ],
 };
 export async function home() {
@@ -666,7 +770,7 @@ export async function home() {
         removedAt: null,
         OR: [
           { creator: null },
-          { creator: { status: { not: "SHADOWBANNED" } } },
+          { creator: { status: { in: ["ACTIVE", "VIP"] } } },
         ],
       },
     }),
@@ -678,7 +782,7 @@ export async function home() {
     ]).then(([x, y]) => x + y),
     db.$queryRaw<
       { n: bigint; v: number }[]
-    >`SELECT COUNT(DISTINCT "walletAddress") as n,COALESCE(SUM(("metricsJson"->>'volume')::float8),0) as v FROM "Receipt" r WHERE NOT "simulated" AND NOT "isHidden" AND NOT "hideUsd" AND "removedAt" IS NULL AND NOT EXISTS(SELECT 1 FROM "User" u WHERE u.id=r."createdByUserId" AND u.status='SHADOWBANNED')`,
+    >`SELECT COUNT(DISTINCT "walletAddress") as n,COALESCE(SUM(("metricsJson"->>'volume')::float8),0) as v FROM "Receipt" r WHERE NOT "simulated" AND NOT "isHidden" AND NOT "hideUsd" AND "removedAt" IS NULL AND NOT EXISTS(SELECT 1 FROM "User" u WHERE u.id=r."createdByUserId" AND (u.status NOT IN ('ACTIVE','VIP') OR NOT u."showBalancePublic"))`,
     db.battle.findFirst({
       where: {
         simulated: false,

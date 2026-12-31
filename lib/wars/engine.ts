@@ -65,7 +65,7 @@ async function choose(t: Tx, w: War, userId?: string, lane?: WarLane) {
     ban = w.status === "BAN_PHASE",
     team = ban ? (turn === a ? b : a) : turn,
     c = await settings(t);
-  const eligible = new Set((await roster(team, t)).map((p) => p.id));
+  const eligible = new Set((await roster(team, t, true)).map((p) => p.id));
   const free = pool(w)
     .filter(
       (p) =>
@@ -171,10 +171,13 @@ export async function warAction(t: Tx, u: User, body: unknown, admin = false) {
     )
       throw new Fault("Select two distinct squads");
     const config = await settings(t),
-      size = Math.min((await roster(a, t)).length, (await roster(b, t)).length);
+      size = Math.min(
+        (await roster(a, t, true)).length,
+        (await roster(b, t, true)).length,
+      );
     if (size < config.minPlayers)
       throw new Fault(
-        "Each squad needs " + config.minPlayers + " verified members",
+        "Each squad needs " + config.minPlayers + " verified Solana members",
         409,
       );
     if (
@@ -245,7 +248,7 @@ export async function warAction(t: Tx, u: User, body: unknown, admin = false) {
   if ((c.op === "open" || (admin && c.op === "step")) && w.status === "LOBBY") {
     if (!admin && team !== b)
       throw new Fault("The challenged squad accepts", 403);
-    const rosters = [await roster(a, t), await roster(b, t)],
+    const rosters = [await roster(a, t, true), await roster(b, t, true)],
       min = Math.min(...rosters.map((x) => x.length));
     if (min < cfg.minPlayers || (!w.practice && min < 6))
       throw new Fault("Not enough verified players");
@@ -322,7 +325,8 @@ async function scoreWar(w: War) {
       });
       const key = closing
         ? (slot.startSnapshotJson as unknown as Metrics).wallet
-        : user.walletAddress;
+        : user.primarySolanaWallet;
+      if (!key) throw new Fault("Solana required for P&L wars", 409);
       if (
         !(await db.linkedWallet.findFirst({
           where: { userId: user.id, walletAddress: key, isVerified: true },
@@ -339,7 +343,7 @@ async function scoreWar(w: War) {
             isVerifiedOwner: true,
             isHidden: false,
             simulated: false,
-            timeframe: { not: "SOL" },
+            timeframe: { notIn: ["SOL", "MULTI"] },
           },
           orderBy: { createdAt: "desc" },
         });
@@ -566,7 +570,7 @@ export async function warInfo(slug: string, u?: User) {
   const rosterList = w.roster
     ? pool(w)
         .filter((p) => live.some((v) => v.id === p.id))
-        .map((p) => ({ ...p, name: live.find((v) => v.id === p.id)!.name }))
+        .map((p) => ({ ...live.find((v) => v.id === p.id)! }))
     : live;
   const removed = pool(w).filter((p) => !live.some((v) => v.id === p.id));
   const events = ((w.eventsLogJson ?? []) as string[]).filter(

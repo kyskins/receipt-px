@@ -1,4 +1,4 @@
-export type Chain = "SOL" | "ETH" | "BTC";
+export type Chain = "SOL" | "ETH" | "BTC" | "TON" | "TRON" | "SUI";
 export type Holding = { chain: Chain; address: string; verified: boolean };
 export type AssetLine = {
   symbol: string;
@@ -12,8 +12,10 @@ export type PortfolioRow = Holding & {
   incomplete: boolean;
 };
 export type Portfolio = {
+  demo?: boolean;
   rows: PortfolioRow[];
   usd: number | null;
+  limitedUsd?: number;
   watchUsd: number | null;
   time: string;
 };
@@ -24,7 +26,9 @@ export function summarize(rows: PortfolioRow[], verified: boolean) {
   const cents = Math.round(selected.reduce((sum, r) => sum + r.usd!, 0) * 100);
   return Number.isSafeInteger(cents) ? cents / 100 : null;
 }
-export function publicTotal({ usd, time }: Portfolio) {
+export function publicTotal({ usd, time, limitedUsd }: Portfolio) {
+  if (usd === null && limitedUsd != null)
+    return { usd: limitedUsd, time, limited: true as const };
   return { usd, time };
 }
 export function usdCents(p: Portfolio) {

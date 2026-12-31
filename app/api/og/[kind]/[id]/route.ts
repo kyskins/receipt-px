@@ -34,7 +34,12 @@ export async function GET(
           ? [b.demo ? "DEMO DATA" : "BAND4BAND", b.network, b.result ?? "LIVE"]
               .filter(Boolean)
               .join(" / ")
-          : [p!.country, p!.rank, p!.wins + " WINS"]
+          : [
+              p!.networks?.join(" · ").toUpperCase(),
+              p!.country,
+              p!.rank,
+              p!.wins + " WINS",
+            ]
               .filter(Boolean)
               .join(" / "),
         format === "story",
@@ -52,7 +57,7 @@ export async function GET(
       return new NextResponse(await image.arrayBuffer(), {
         headers: {
           "Content-Type": "image/png",
-          "Cache-Control": "public, max-age=60",
+          "Cache-Control": "private, no-store",
           "Content-Disposition": 'inline; filename="receipt-px-war.png"',
         },
       });
@@ -64,7 +69,7 @@ export async function GET(
     return new NextResponse(await png.arrayBuffer(), {
       headers: {
         "Content-Type": "image/png",
-        "Cache-Control": "public, max-age=60, s-maxage=60, must-revalidate",
+        "Cache-Control": "private, no-store",
         "Content-Disposition":
           'inline; filename="receipt-px-' + id + "-" + format + '.png"',
       },

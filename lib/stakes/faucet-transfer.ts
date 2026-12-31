@@ -1,7 +1,14 @@
-import { PublicKey, TransactionInstruction } from "@solana/web3.js";
+import {
+  LAMPORTS_PER_SOL,
+  PublicKey,
+  SystemProgram,
+  TransactionInstruction,
+} from "@solana/web3.js";
 import { ensureTokenAccount, tokenAccount, tokenProgram } from "./adapter";
 
 export const GRANT_TOKENS = 100;
+export const GRANT_LAMPORTS = 10_000_000;
+export const GRANT_SOL = GRANT_LAMPORTS / LAMPORTS_PER_SOL;
 export const GRANT_RAW = BigInt(GRANT_TOKENS) * 1_000_000n;
 export const GRANT_INTERVAL = 24 * 60 * 60 * 1000;
 export const DEVNET_GENESIS = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
@@ -35,6 +42,11 @@ export function grantInstructions(
         { pubkey: source, isWritable: false, isSigner: true },
       ],
       data,
+    }),
+    SystemProgram.transfer({
+      fromPubkey: source,
+      toPubkey: recipient,
+      lamports: GRANT_LAMPORTS,
     }),
   ];
 }

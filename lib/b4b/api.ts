@@ -1,7 +1,7 @@
 import "server-only";
 import { NextRequest } from "next/server";
 import { z } from "zod";
-import { db, atomic, Fault } from "../db";
+import { db, atomic, Fault, post as postEntry } from "../db";
 import { limit, json, metadata, requireAuth } from "../security";
 import { publicName } from "../game-config";
 import { chatText, duration } from "./engine";
@@ -88,7 +88,8 @@ export async function arena(req: NextRequest, parts: string[], body: unknown) {
     post = req.method === "POST";
   if (
     parts.length > 3 ||
-    (resource && (post || !["stream", "events"].includes(resource)))
+    (resource &&
+      (post ? resource !== "react" : !["stream", "events"].includes(resource)))
   )
     throw new Fault("Not found", 404);
   await limit("arena:" + ip, post ? 360 : 240);
@@ -154,15 +155,55 @@ export async function arena(req: NextRequest, parts: string[], body: unknown) {
   }
   const u = await requireAuth(req),
     cmd = command.parse(body);
+  if (resource === "react" && cmd.op !== "react")
+    throw new Fault("Expected reaction");
   if (!["ACTIVE", "VIP"].includes(u.status) || u.isDemo)
     throw new Fault("Unavailable", 403);
   await limit("arena-user:" + u.id, 180);
   if (cmd.op === "predict") {
     if (Date.now() >= info.starts) throw new Fault("Calls closed", 409);
-    await db.bandPrediction.create({
-      data: { userId: u.id, slug, side: cmd.side },
+    await atomic(async (t) => {
+      const actor = await requireAuth(req, "USER", t);
+      if (
+        actor.id !== u.id ||
+        actor.isDemo ||
+        !["ACTIVE", "VIP"].includes(actor.status)
+      )
+        throw new Fault("Unavailable", 403);
+      const show = await t.bandBattle.findUniqueOrThrow({
+        where: { slug },
+        select: { startsAt: true, demo: true },
+      });
+      if (+show.startsAt <= Date.now()) throw new Fault("Calls closed", 409);
+      await t.bandPrediction.create({
+        data: { userId: u.id, slug, side: cmd.side },
+      });
+      if (show.demo) return;
+      // A participation bonus, independent of stake, prediction side or result.
+      const day = new Date();
+      day.setUTCHours(0, 0, 0, 0);
+      const awards = await t.ledgerEntry.count({
+        where: {
+          userId: u.id,
+          asset: "XP",
+          referenceType: "PREDICTION",
+          createdAt: { gte: day },
+        },
+      });
+      if (awards < 5)
+        await postEntry(
+          t,
+          u.id,
+          "XP",
+          1,
+          "Arena prediction",
+          "PREDICTION",
+          undefined,
+          "prediction:" + slug,
+        );
     });
   } else if (cmd.op === "react") {
+    await limit("arena-react:" + u.id, 120);
     if (Date.now() > info.starts + duration)
       throw new Fault("Replay only", 409);
     if (

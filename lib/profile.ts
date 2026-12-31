@@ -100,7 +100,7 @@ export async function profile(u: User, personal = false, staff = false) {
       : [],
     asOf: Date.now(),
     battles: battles.map(publicBattle),
-    historyAvailable: !!env().HELIUS_API_KEY,
+    historyAvailable: !!u.primarySolanaWallet && !!env().HELIUS_API_KEY,
   };
 }
 export type Profile = Awaited<ReturnType<typeof profile>>;
@@ -204,11 +204,13 @@ export async function act(u: User, body: unknown, req: NextRequest) {
   return { ok: true };
 }
 export async function history(u: User) {
+  if (!u.primarySolanaWallet)
+    return { history: [], transfers: [], identity: null };
   if (!env().HELIUS_API_KEY) throw new Fault("Helius is not configured", 503);
   const [history, transfers, identity] = await Promise.all([
-    rpc.history(u.walletAddress),
-    rpc.transfers(u.walletAddress),
-    rpc.identity(u.walletAddress),
+    rpc.history(u.primarySolanaWallet ?? u.walletAddress),
+    rpc.transfers(u.primarySolanaWallet ?? u.walletAddress),
+    rpc.identity(u.primarySolanaWallet ?? u.walletAddress),
   ]);
   return { history, transfers, identity };
 }

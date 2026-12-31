@@ -3,10 +3,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Coins } from "pixelarticons/react/Coins.js";
 import { Check } from "pixelarticons/react/Check.js";
 import { short } from "@/lib/model";
-import { api, useApp } from "./shell";
+import { api, CopyText, useApp } from "./shell";
 
 type Grant = {
   amount: number;
+  solAmount: number;
+  devnetSol: number | null;
+  hasFee: boolean | null;
   balance: number | null;
   status: "ready" | "pending" | "confirmed" | "failed";
   signature: string | null;
@@ -25,7 +28,11 @@ export function TestTokens({ wallet, mint }: { wallet: string; mint: string }) {
     enabled: eligible,
     retry: false,
     refetchInterval: ({ state }) =>
-      state.data?.status === "pending" ? 4000 : 60000,
+      state.data?.status === "pending"
+        ? 4000
+        : state.data?.hasFee === false
+          ? 15000
+          : 60000,
   });
   const claim = useMutation({
     mutationFn: () => api<Grant>(path, {}),
@@ -63,6 +70,45 @@ export function TestTokens({ wallet, mint }: { wallet: string; mint: string }) {
           TEST SPL
           <small> · {short(wallet)}</small>
         </strong>
+        {eligible && (
+          <>
+            <span className="mono">
+              {data?.devnetSol == null
+                ? "—"
+                : data.devnetSol.toLocaleString("en-US", {
+                    maximumFractionDigits: 9,
+                  })}{" "}
+              Devnet SOL
+            </span>
+            {data && (
+              <strong className="mono">
+                {t("За выдачу", "Per claim")} · {data.amount} TEST SPL +{" "}
+                {data.solAmount} Devnet SOL
+              </strong>
+            )}
+            {confirmed && data?.hasFee === false && (
+              <small role="alert" className="error">
+                {t(
+                  "Не хватает Devnet SOL для комиссии. Скопируйте адрес, получите тестовые SOL в сети Devnet и обновите баланс.",
+                  "You need Devnet SOL for fees. Copy your address, request SOL on Devnet and refresh the balance.",
+                )}
+              </small>
+            )}
+            <div className="row">
+              <CopyText
+                text={wallet}
+                label={t("Скопировать адрес", "Copy address")}
+              />
+              <button
+                type="button"
+                disabled={query.isFetching || pending}
+                onClick={() => void query.refetch()}
+              >
+                {t("Обновить баланс", "Refresh balance")}
+              </button>
+            </div>
+          </>
+        )}
         <small>
           {!eligible
             ? t(
@@ -82,8 +128,8 @@ export function TestTokens({ wallet, mint }: { wallet: string; mint: string }) {
                       "Transfer failed. Please retry.",
                     )
                   : t(
-                      "100 токенов раз в 24 часа. Адрес будет виден в Devnet.",
-                      "100 tokens every 24 hours. Your address will be public on Devnet.",
+                      "Оба актива одной транзакцией раз в 24 часа. Адрес будет виден в Devnet.",
+                      "Both assets in one transaction every 24 hours. Your address will be public on Devnet.",
                     )}
         </small>
         {!confirmed && !pending && (claim.error || query.error) && (
@@ -101,14 +147,15 @@ export function TestTokens({ wallet, mint }: { wallet: string; mint: string }) {
               {t("Транзакция", "View transaction")} ↗
             </a>
           )}
-          <a
-            href="https://faucet.solana.com/"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {t("Получить тестовые SOL для комиссий", "Get Devnet SOL for fees")}{" "}
-            ↗
-          </a>
+          {(confirmed || claim.isError || query.isError) && (
+            <a
+              href="https://faucet.solana.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {t("Дополнительные Devnet SOL", "Get extra Devnet SOL")} ↗
+            </a>
+          )}
         </div>
       </div>
       <button

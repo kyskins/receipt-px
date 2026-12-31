@@ -17,13 +17,14 @@ export function classify(
   if (trades >= 80) return "DEGEN";
   return (wr ?? 0) >= 50 ? "SNIPER" : "DEGEN";
 }
-export async function roster(squadId: string, t: Tx = db) {
+export async function roster(squadId: string, t: Tx = db, forDraft = false) {
   const [members, tiers] = await Promise.all([
     t.squadMember.findMany({
       where: {
         squadId,
         user: {
           isDemo: false,
+          ...(forDraft ? { primarySolanaWallet: { not: null } } : {}),
           status: { in: ["ACTIVE", "VIP"] },
           linkedWallets: { some: { isVerified: true, isPrimary: true } },
         },
@@ -37,6 +38,8 @@ export async function roster(squadId: string, t: Tx = db) {
             id: true,
             username: true,
             walletAddress: true,
+            primarySolanaWallet: true,
+            showBalancePublic: true,
             streakLabel: true,
             avatarVersion: true,
             receipts: {
@@ -88,20 +91,30 @@ export async function roster(squadId: string, t: Tx = db) {
     }),
     t.blockedWallet.findMany({
       where: {
-        walletAddress: { in: members.map((m) => m.user.walletAddress) },
+        walletAddress: {
+          in: members.flatMap(({ user: u }) => [
+            u.walletAddress,
+            u.primarySolanaWallet ?? u.walletAddress,
+          ]),
+        },
       },
     }),
   ]);
   return members
     .filter(
-      (m) => !blocked.some((b) => b.walletAddress === m.user.walletAddress),
+      (m) =>
+        !blocked.some(
+          (b) =>
+            b.walletAddress === m.user.walletAddress ||
+            (forDraft && b.walletAddress === m.user.primarySolanaWallet),
+        ),
     )
     .map((m) => {
       const u = m.user,
         data = recent.find((x) => x.createdByUserId === u.id)
           ?.metricsJson as unknown as Metrics | undefined,
         b = best.find((x) => x.createdByUserId === u.id)?.balanceUsdSnapshot,
-        usd = b == null ? null : Number(b);
+        usd = b == null || !u.showBalancePublic ? null : Number(b);
       return {
         id: u.id,
         squadId,
@@ -109,7 +122,7 @@ export async function roster(squadId: string, t: Tx = db) {
         contributed: m.contributedXp,
         name: publicName({ ...u, squadMember: m }),
         username: u.username,
-        rank: u.receipts[0]?.rankTierKey ?? null,
+        rank: u.showBalancePublic ? (u.receipts[0]?.rankTierKey ?? null) : null,
         streak: u.streakLabel,
         avatar: u.id + u.avatarVersion,
         autoClass: classify(usd, data?.win ?? null, data?.trades ?? 0, tiers),

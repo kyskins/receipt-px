@@ -4,10 +4,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api, CopyText, useApp, useAction, useData } from "./shell";
 import { State } from "./ui";
 import type { Chain, Holding, Portfolio } from "@/lib/portfolio";
-import { short, usd } from "@/lib/model";
+import { usd } from "@/lib/model";
 
 type WalletList = {
-  keys: { walletAddress: string; isPrimary: boolean }[];
+  all: import("@/lib/profile").Profile["linkedWallets"];
   ethereum: { address: string }[];
   extra: Holding[];
   max: number;
@@ -91,7 +91,7 @@ export function AddAddress({ verify = false }: { verify?: boolean }) {
             onChange={(e) => setChain(e.target.value as Chain)}
           >
             <option value="BTC">Bitcoin</option>
-            <option value="ETH">Ethereum Mainnet</option>
+            <option value="ETH">EVM</option>
             <option value="SOL">Solana</option>
           </select>
         )}
@@ -171,27 +171,32 @@ export function PortfolioPanel() {
     locked = busy || !!me?.viewAs;
   const rows: Holding[] = data
     ? [
-        ...data.keys.map((k) => ({
-          address: k.walletAddress,
-          chain: "SOL" as const,
-          verified: true,
-        })),
-        ...data.ethereum.map((k) => ({
-          address: k.address,
-          chain: "ETH" as const,
-          verified: true,
-        })),
-        ...data.extra,
+        ...[...data.all]
+          .sort((a, b) => a.chainFamily.localeCompare(b.chainFamily))
+          .map((k) => ({
+            address: k.walletAddress,
+            verified: true,
+            chain: (
+              {
+                SOLANA: "SOL",
+                EVM: "ETH",
+                BITCOIN: "BTC",
+                TRON: "TRON",
+                TON: "TON",
+                SUI: "SUI",
+              } as const
+            )[k.chainFamily],
+          })),
+        ...data.extra.filter((a) => !a.verified),
       ]
     : [];
   const verified = rows.filter((x) => x.verified),
     watch = rows.filter((x) => !x.verified);
   function row({ chain, address, verified }: Holding) {
     const id = chain + address;
-    const k =
-      verified && chain === "SOL"
-        ? data?.keys.find((k) => k.walletAddress === address)
-        : undefined;
+    const k = verified
+      ? data?.all.find((k) => k.walletAddress === address)
+      : undefined;
     const v = p?.rows.find(
       (r) =>
         r.chain === chain && r.address === address && r.verified === verified,
@@ -205,14 +210,14 @@ export function PortfolioPanel() {
       <article key={id} className="portfolioRow">
         <div className="between">
           <small>
-            {chain} {k?.isPrimary ? " / PRIMARY" : ""}
+            {k?.chainFamily ?? chain} {k?.isPrimary ? " / PRIMARY" : ""}
           </small>
           <strong>{usd(v?.usd)}</strong>
         </div>
         <div className="between">
-          <CopyText text={address} />
+          <CopyText text={k?.displayAddress ?? address} />
           <div className="row">
-            {k && !k.isPrimary && (
+            {k?.loginEnabled && !k.isPrimary && (
               <button
                 disabled={locked}
                 onClick={() =>
@@ -222,7 +227,7 @@ export function PortfolioPanel() {
                 {t("Основной", "Set primary")}
               </button>
             )}
-            {(!k || (data?.keys.length ?? 0) > 1) && (
+            {(!k || (data?.all.length ?? 0) > 1) && (
               <button
                 disabled={locked}
                 onClick={() => {
@@ -250,6 +255,41 @@ export function PortfolioPanel() {
             )}
           </div>
         </div>
+        {k && (
+          <>
+            <div className="netChips">
+              <span>VERIFIED</span>
+              {k.enabledNetworks.map((n) => (
+                <span key={n}>{n}</span>
+              ))}
+            </div>
+            <form
+              className="row"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void run("wallets", {
+                  op: "rename",
+                  walletAddress: address,
+                  label: new FormData(e.currentTarget).get("label"),
+                });
+              }}
+            >
+              <input
+                name="label"
+                maxLength={32}
+                aria-label="Wallet label"
+                placeholder="Main / Cold / Degen"
+                defaultValue={k.label ?? ""}
+              />
+              <button disabled={locked}>{t("Сохранить", "Save")}</button>
+            </form>
+            {!k.loginEnabled && (
+              <button disabled={locked} onClick={link}>
+                {t("Подтвердить для входа", "Sign again to enable login")}
+              </button>
+            )}
+          </>
+        )}
         {v?.incomplete && (
           <small className="loss">
             {t("Данные неполные", "Incomplete data")}
@@ -275,7 +315,9 @@ export function PortfolioPanel() {
                     maximumSignificantDigits: 10,
                   })}{" "}
                   <bdi>{a.symbol}</bdi>{" "}
-                  {a.id !== chain && <small title={a.id}>{short(a.id)}</small>}
+                  {a.id !== chain && (
+                    <small title={a.id}>{a.id.split("/")[0]}</small>
+                  )}
                 </span>
                 <span>
                   {a.usd === null ? t("Вне суммы", "Excluded") : usd(a.usd)}
@@ -292,11 +334,15 @@ export function PortfolioPanel() {
       <div className="between">
         <h2>{t("Портфель", "Portfolio")}</h2>
         <small>
+          {p?.demo ? "DEMO DATA · " : ""}
           {verified.length} / {data?.max ?? "…"} · VERIFIED
         </small>
       </div>
       <div className="between">
-        <strong className="bigMono lime">{usd(p?.usd)}</strong>
+        <strong className="bigMono lime">
+          {p?.limitedUsd != null ? "≈ " : ""}
+          {usd(p?.usd ?? p?.limitedUsd)}
+        </strong>
         <small>
           {q.isFetching
             ? t("Обновляем…", "Updating…")
@@ -313,7 +359,15 @@ export function PortfolioPanel() {
           void wallets.refetch();
         }}
       />
-      {p?.usd === null && (
+      {p?.limitedUsd != null && (
+        <p role="status">
+          {t(
+            "Частичная сумма по всем кошелькам. В EVM учтены нативные монеты и стейблкоины из проверенного списка. Для дуэлей в USD нужна полная оценка.",
+            "Partial total across all wallets. EVM coverage includes native coins and listed stablecoins. USD matches require a full valuation.",
+          )}
+        </p>
+      )}
+      {p?.usd === null && p.limitedUsd == null && !p.demo && (
         <p role="status">
           {t(
             "Не все данные доступны. Повторим автоматически.",
@@ -329,18 +383,9 @@ export function PortfolioPanel() {
       <details>
         <summary>{t("Что входит в сумму", "Included assets")}</summary>
         <p>
-          BTC · SOL · ETH ·{" "}
           {t(
-            "токены Solana с котировкой Jupiter из списка verified",
-            "Jupiter verified tokens with a price",
-          )}{" "}
-          · Ethereum Mainnet (USDT, USDC, DAI, WETH, WBTC, LINK, UNI, AAVE, LDO,
-          SHIB, PEPE).
-        </p>
-        <p>
-          {t(
-            "Учитываем только подтверждённые адреса. NFT, стейкинг и наблюдение исключены. Запросы по адресам идут в Helius, Ethereum PublicNode и mempool.space.",
-            "Verified addresses only. Excludes NFTs, staking positions and watched addresses. Balance providers see the queried addresses (Helius, Ethereum PublicNode and mempool.space).",
+            "Только проверенные адреса. Биржи, NFT и наблюдаемые адреса исключены. Публичные адреса передаются индексаторам сетей.",
+            "Verified addresses only. Exchanges, NFTs and watched addresses are excluded. Network providers receive public addresses.",
           )}
         </p>
       </details>

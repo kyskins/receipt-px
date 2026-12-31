@@ -10,7 +10,7 @@ import { Sword } from "pixelarticons/react/Sword.js";
 import { Lock } from "pixelarticons/react/Lock.js";
 import { Printer } from "pixelarticons/react/Printer.js";
 import { ArrowRight } from "pixelarticons/react/ArrowRight.js";
-import { short, usd } from "@/lib/model";
+import { short } from "@/lib/model";
 import {
   roomPattern,
   compare,
@@ -82,7 +82,8 @@ function Locked({ name, currency }: { name: string; currency: string }) {
 export function Lobby({ join }: { join: boolean }) {
   const { t, me, login, busy: signing } = useApp(),
     [mode, set] = useState<"create" | "join">(join ? "join" : "create"),
-    [currency, setCurrency] = useState<"SOL" | "USD">("SOL"),
+    [selection, setCurrency] = useState<"SOL" | "USD">(),
+    currency = selection ?? (me && !me.primarySolanaWallet ? "USD" : "SOL"),
     [field, edit] = useState(""),
     [invalid, report] = useState(false);
   const { busy, error, send } = useRooms(),
@@ -122,25 +123,25 @@ export function Lobby({ join }: { join: boolean }) {
                 label={(v) =>
                   v === "SOL"
                     ? t("Основной · SOL", "Primary · SOL")
-                    : t("Портфель · USD", "Portfolio · USD")
+                    : t("Портфель · USDT", "Portfolio · USDT")
                 }
               />
               <h2>{t("Позовите соперника", "Invite a rival")}</h2>
               <p>
                 {currency === "USD"
                   ? t(
-                      "Поделитесь ссылкой. После подтверждения оба увидят только суммы в USD без адресов.",
-                      "Share the invite link. Once both players are ready, only USD totals are revealed. Addresses stay private.",
+                      "Поделитесь ссылкой. После подтверждения оба увидят только суммы в USDT без адресов.",
+                      "Share the invite link. Once both players are ready, only USDT totals are revealed. Addresses stay private.",
                     )
                   : t(
                       "Подключите кошелёк и поделитесь ссылкой на приватную комнату. После подтверждения готовности вы оба увидите балансы SOL.",
                       "Connect a wallet and share your private room link. Once you both press Ready, the balances appear together.",
                     )}
               </p>
-              {me && currency === "SOL" && (
+              {me?.primarySolanaWallet && currency === "SOL" && (
                 <div className="row">
-                  <Avatar address={me.walletAddress} />
-                  <CopyText text={me.walletAddress} />
+                  <Avatar address={me.primarySolanaWallet} />
+                  <CopyText text={me.primarySolanaWallet} />
                   <small className="lime">SIWS ✓</small>
                 </div>
               )}
@@ -314,7 +315,7 @@ export function LiveRound({ code, origin }: { code: string; origin: string }) {
           <h2>{t("Приглашение на дуэль", "You’re invited")}</h2>
           <p>
             {t(
-              "Войдите с кошельком Solana, чтобы открыть комнату. Перед вступлением проверьте режим сравнения.",
+              "Войдите с кошельком, чтобы открыть комнату. Перед вступлением проверьте режим сравнения.",
               "Sign in to open this private room. Review the comparison mode before joining.",
             )}
           </p>
@@ -360,8 +361,8 @@ export function LiveRound({ code, origin }: { code: string; origin: string }) {
               <p>
                 {r.currency === "USD"
                   ? t(
-                      "Сравним в USD поддерживаемые активы всех подтверждённых адресов. Соперник увидит только сумму.",
-                      "Compare supported assets across all verified addresses. Your rival sees only the USD total.",
+                      "Сравним в USDT поддерживаемые активы всех подтверждённых адресов. Соперник увидит только сумму.",
+                      "Compare supported assets across all verified addresses. Your rival sees only the USDT total.",
                     )
                   : t(
                       "Соперник увидит адрес вашего кошелька. Сравниваем только нативный SOL, без переводов.",
@@ -374,7 +375,9 @@ export function LiveRound({ code, origin }: { code: string; origin: string }) {
                 onClick={() => send("join", code)}
               >
                 {t("Войти в комнату", "Join room")} ·{" "}
-                {r.currency === "USD" ? "USD" : short(me.walletAddress)}
+                {r.currency === "USD"
+                  ? "USDT"
+                  : short(me.primarySolanaWallet ?? "")}
               </button>
             </>
           ) : (
@@ -402,12 +405,12 @@ export function LiveRound({ code, origin }: { code: string; origin: string }) {
                             ? player.ready
                               ? t("Готов", "Ready")
                               : t("Ожидание", "Waiting")
-                            : "SIWS ✓"}
+                            : "VERIFIED ✓"}
                         </small>
                         <strong className={score?.winner === i ? "lime" : ""}>
                           {s
                             ? "cents" in s
-                              ? usd(Number(s.cents[i]) / 100)
+                              ? (Number(s.cents[i]) / 100).toFixed(2) + " USDT"
                               : formatSol(s.lamports[i]) + " SOL"
                             : "••• " + r.currency}
                         </strong>
@@ -431,7 +434,7 @@ export function LiveRound({ code, origin }: { code: string; origin: string }) {
                       ? "SLOT " +
                         s.slot.toLocaleString("en-US") +
                         " · CONFIRMED"
-                      : "USD · PORTFOLIO"}
+                      : "USDT · PORTFOLIO"}
                   </small>
                   <small>
                     {new Date(s.time).toISOString().slice(11, 19)} UTC
@@ -521,7 +524,7 @@ export function LiveRound({ code, origin }: { code: string; origin: string }) {
                           : t("Соперник впереди", "Your rival leads")}
                   </h2>
                   <span className="mono">
-                    Δ {score.gap} {r.currency}
+                    Δ {score.gap} {r.currency === "USD" ? "USDT" : "SOL"}
                   </span>
                 </>
               )}
@@ -530,8 +533,8 @@ export function LiveRound({ code, origin }: { code: string; origin: string }) {
                   <p>
                     {r.currency === "USD"
                       ? t(
-                          "Финальные суммы в USD. Адреса скрыты.",
-                          "Final USD totals · Addresses private.",
+                          "Финальные суммы в USDT. Адреса скрыты.",
+                          "Final USDT totals · Addresses private.",
                         )
                       : t(
                           "Чек подтвердит финальный слот. Балансы и адреса останутся в комнате.",

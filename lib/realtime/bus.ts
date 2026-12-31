@@ -121,10 +121,11 @@ export function stream(slug: string, ip: string, signal: AbortSignal) {
     start(controller) {
       let closed = false;
       const send = (frame: Frame) => {
-        if (!closed)
-          controller.enqueue(
-            new TextEncoder().encode("data: " + JSON.stringify(frame) + "\n\n"),
-          );
+        if (closed) return;
+        if ((controller.desiredSize ?? 0) <= 0) return stop();
+        controller.enqueue(
+          new TextEncoder().encode("data: " + JSON.stringify(frame) + "\n\n"),
+        );
       };
       const beat = () => send({ at: Date.now(), items: [], combo: 0 });
       counts.set(ip, (counts.get(ip) ?? 0) + 1);

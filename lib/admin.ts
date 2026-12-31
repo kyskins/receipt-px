@@ -1,3 +1,4 @@
+import { chainAdmin, invalidate } from "./chains/admin";
 import { assertAllowedWallets } from "./wallets";
 import { csvCell } from "./guards";
 import "server-only";
@@ -82,6 +83,8 @@ const commands = z.discriminatedUnion("op", [
   }),
 ]);
 export const access: Record<string, Role> = {
+  chains: "ADMIN",
+  assets: "ADMIN",
   stakes: "ADMIN",
   b4b: "ADMIN",
   leaderboard: "ADMIN",
@@ -127,9 +130,11 @@ export async function directory(q: URLSearchParams, exporting = false) {
       page: z.coerce.number().int().min(1).max(10000).default(1),
     })
     .parse(Object.fromEntries(q));
-  const ips = await db.$queryRaw<
-    { ip: string }[]
-  >`SELECT ip FROM "Session" WHERE ip <> 'unknown' GROUP BY ip HAVING COUNT(DISTINCT "userId")>1`;
+  const ips = a.multi
+    ? await db.$queryRaw<
+        { ip: string }[]
+      >`SELECT ip FROM "Session" WHERE ip <> 'unknown' GROUP BY ip HAVING COUNT(DISTINCT "userId")>1`
+    : [];
   const search = { contains: a.q, mode: "insensitive" as const };
   const where: Prisma.UserWhereInput = {
     isDemo: false,
@@ -428,6 +433,7 @@ async function adminWrite(req: NextRequest, body: unknown) {
           create: { mintAddress, symbol, name, status, note },
           update: { status, note, symbol, name },
         });
+        await invalidate(t, "solana");
         break;
       }
       case "battle": {
@@ -516,6 +522,7 @@ async function adminWrite(req: NextRequest, body: unknown) {
   return json({ ok: true });
 }
 export async function admin(req: NextRequest, path: string, body: unknown) {
+  if (path === "chains" || path === "assets") return chainAdmin(req, body);
   if (req.method === "POST" && path === "action") return adminWrite(req, body);
   if (req.method !== "GET" || !Object.hasOwn(access, path))
     throw new Fault("Not found", 404);

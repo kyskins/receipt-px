@@ -31,6 +31,7 @@ import {
   instant,
   printReceipt,
   printSol,
+  printPortfolio,
   allowed,
   home,
   battle,
@@ -51,11 +52,43 @@ async function dispatch(
       q = req.nextUrl.searchParams;
     if (parts.length > 5 || parts.some((p) => !/^[a-zA-Z0-9_-]{1,80}$/.test(p)))
       throw new Fault("Invalid route", 400);
+    // Keep sign-in, administration and exits available during a maintenance freeze.
+    if (
+      req.method === "POST" &&
+      !["auth", "admin", "jobs", "cron"].includes(parts[0]) &&
+      !["wallets/auth/nonce", "wallets/auth/verify"].includes(path) &&
+      !(
+        parts[0] === "stakes" &&
+        parts.length === 3 &&
+        ["cancel", "timeout", "claim", "verify-tx"].includes(parts[2])
+      ) &&
+      !(
+        path === "profile" &&
+        (body as { op?: string } | null)?.op === "logout-all"
+      ) &&
+      (await db.featureFlag.findUnique({ where: { key: "maintenance" } }))
+        ?.enabled
+    )
+      return json({ error: "Maintenance" }, 503);
     const res =
       (await platform(req, parts, body)) ?? (await game(req, parts, body));
     if (res) return res;
     if (action === "GET health") {
-      await db.$queryRaw`SELECT 1`;
+      try {
+        await db.$queryRaw`SELECT 1`;
+        const { REDIS_URL, REDIS_TOKEN } = env();
+        if (REDIS_URL) {
+          const ping = await fetch(REDIS_URL + "/ping", {
+            headers: { authorization: "Bearer " + REDIS_TOKEN },
+            cache: "no-store",
+            redirect: "error",
+            signal: AbortSignal.timeout(1400),
+          });
+          if (!ping.ok || (await ping.json()).result !== "PONG") throw Error();
+        }
+      } catch {
+        return json({ ok: false }, 503);
+      }
       return json({ ok: true });
     }
     if (path === "jobs/settle" && req.method !== "POST")
@@ -103,8 +136,10 @@ async function dispatch(
     const p = await policy();
     if (action === "GET policy") return json(p);
     if (action === "GET home") return json(await home());
-    if (action === "GET leaderboard")
+    if (action === "GET leaderboard") {
+      await limit("board:" + ip, 100);
       return json(await leaders(z.enum(frames).parse(q.get("frame") ?? "7d")));
+    }
     if (parts[0] === "rooms") {
       const u = await requireAuth(req);
       await limit("rooms:" + ip, 480);
@@ -144,10 +179,6 @@ async function dispatch(
       if (!key || key.revokedAt || !active(key.user))
         throw new Fault("Invalid API key", 401);
       await limit("api:" + key.id, 60);
-      await db.apiKey.update({
-        where: { id: key.id },
-        data: { lastUsedAt: new Date() },
-      });
       return json(await receipt(parts[2] || ""));
     }
     const u = (await validateSession(req.cookies.get(sessionName)?.value))
@@ -171,6 +202,8 @@ async function dispatch(
       return json(await receipt(parts[1]));
     if (req.method === "GET" && parts.length === 2 && parts[0] === "battles")
       return json(await battle(parts[1]));
+    if (action === "POST receipts/multi")
+      return json(await printPortfolio(body, p, u));
     if (action === "POST receipts/sol") {
       const x = z
         .object({
@@ -219,11 +252,13 @@ async function dispatch(
         })
         .strict()
         .parse(body);
+      if (!actor.primarySolanaWallet)
+        throw new Fault("Link Solana for P&L challenges", 409);
       await assertAllowedWallets(db, [
-        actor.walletAddress,
+        actor.primarySolanaWallet,
         ...(x.walletB ? [x.walletB] : []),
       ]);
-      if (actor.walletAddress === x.walletB)
+      if (actor.primarySolanaWallet === x.walletB)
         throw new Fault("Choose a different wallet");
       if (!p.pnl)
         throw new Fault("Historical P&L unavailable. Use Band4Band.", 503);
@@ -237,7 +272,7 @@ async function dispatch(
               slug: slug(),
               type: "CHALLENGE",
               status: "PENDING",
-              walletA: actor.walletAddress,
+              walletA: actor.primarySolanaWallet,
               creatorUserId: actor.id,
               weights: p.config.weights,
               startsAt: new Date(),

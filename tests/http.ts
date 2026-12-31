@@ -7,7 +7,7 @@ import type { SignInput } from "../lib/siws";
 import { db } from "../lib/db";
 import { defaults } from "../lib/model";
 import { marketMint, type BalanceSlip, type Room } from "../lib/live";
-import { sampleA } from "./fixtures";
+import { mock, sampleB, sampleA } from "./fixtures";
 import type { Profile } from "../lib/profile";
 const base = process.env.SMOKE_ORIGIN || process.env.APP_ORIGIN!;
 const isolated = process.env.TEST_LOCAL === "1";
@@ -86,7 +86,7 @@ async function login() {
 async function png(path: string, w = 1200, h = 630) {
   const r = await req("/api/og/" + path);
   assert.equal(r.headers.get("content-type"), "image/png");
-  assert.match(r.headers.get("cache-control") || "", /max-age=60/);
+  assert.equal(r.headers.get("cache-control"), "private, no-store");
   const b = Buffer.from(await r.arrayBuffer());
   assert.equal(b.toString("ascii", 1, 4), "PNG");
   assert.equal(b.readUInt32BE(16), w);
@@ -147,7 +147,7 @@ async function main() {
       r.metricsJson.verified === false,
   );
   console.log(
-    "Mainnet getMultipleAccounts and Jupiter V3 passed, slot",
+    "getMultipleAccounts and Jupiter V3 responses passed, slot",
     r.metricsJson.slot,
   );
   const html = await (await req("/r/" + r.slug)).text();
@@ -169,6 +169,40 @@ async function main() {
   );
   const first = await login(),
     cookie = first.cookie;
+  if (isolated) {
+    const slug = "qa" + Date.now(),
+      at = new Date();
+    const snapshot = JSON.parse(JSON.stringify(mock(sampleA, "7d")));
+    await db.battle.create({
+      data: {
+        slug,
+        type: "CHALLENGE",
+        status: "FINISHED",
+        walletA: sampleA,
+        walletB: sampleB,
+        creatorUserId: first.id,
+        timeframe: "7d",
+        startsAt: at,
+        endsAt: at,
+        weights: [],
+        scoreA: 2,
+        scoreB: 1,
+        startSnapshotA: snapshot,
+        startSnapshotB: snapshot,
+        endSnapshotA: snapshot,
+        endSnapshotB: snapshot,
+      },
+    });
+    try {
+      const record = await (await req("/api/battles/" + slug)).json();
+      assert.equal(record.endSnapshotA.total, null);
+      assert.equal(record.startSnapshotB.coins[0]?.pnl, undefined);
+      await png("battle/" + slug);
+      await png("battle/" + slug + "?format=story", 1080, 1350);
+    } finally {
+      await db.battle.delete({ where: { slug, creatorUserId: first.id } });
+    }
+  }
   await req("/api/admin/overview", 403, undefined, cookie);
   await req(
     "/api/admin/action",
@@ -357,6 +391,21 @@ async function main() {
         "",
         "/users",
         "/users/" + second.id,
+        ...[
+          "squads",
+          "wars",
+          "b4b",
+          "stakes",
+          "chains",
+          "assets",
+          "ranks",
+          "hall",
+          "contracts",
+          "achievements",
+          "webhooks",
+          "usernames",
+          "leaderboard",
+        ].map((section) => "/" + section),
         "/settings",
         "/system",
         "/audit",

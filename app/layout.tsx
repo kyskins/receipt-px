@@ -4,14 +4,18 @@ import { Shell } from "@/components/shell";
 import { cookies, headers } from "next/headers";
 import { GeistSans } from "geist/font/sans";
 import { themeBootstrap, themeKey } from "@/lib/theme";
-export const metadata = {
-  title: {
-    default: "RECEIPT.PX — Band4Band · SOL & USD",
-    template: "%s · RECEIPT.PX",
-  },
-  description:
-    "Sign in with Solana and invite a friend to a 30-second SOL or USD portfolio duel.",
-};
+import { env } from "@/lib/env";
+export function generateMetadata() {
+  return {
+    metadataBase: new URL(env().APP_ORIGIN),
+    title: {
+      default: "RECEIPT.PX — Band4Band · SOL & USDT",
+      template: "%s · RECEIPT.PX",
+    },
+    description:
+      "Invite a friend to a 30-second SOL or multi-chain USDT portfolio duel.",
+  };
+}
 export default async function Root({
   children,
 }: {
@@ -29,6 +33,20 @@ export default async function Root({
       suppressHydrationWarning
     >
       <head>
+        <link
+          rel="preload"
+          href="/fonts/Tiny5-Regular.ttf"
+          as="font"
+          type="font/ttf"
+          crossOrigin="anonymous"
+        />
+        <link
+          rel="preload"
+          href="/fonts/GeistMono-Regular.ttf"
+          as="font"
+          type="font/ttf"
+          crossOrigin="anonymous"
+        />
         <script nonce={nonce}>{themeBootstrap}</script>
       </head>
       <body>

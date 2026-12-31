@@ -19,7 +19,7 @@ export type WalletClient = {
   options: SolanaSigner[];
   ethereum: EthereumSigner[];
   address?: string;
-  activate: (s: SolanaSigner, address: string) => void;
+  activate: (s: Signer, address: string) => void;
   disconnect: () => Promise<void>;
 };
 type Props = { publish: (client: WalletClient) => void };
@@ -151,10 +151,10 @@ export default memo(function WalletBridge({ publish }: Props) {
       meta = metamaskSolana();
     const evm = new Map<EvmProvider, EthereumSigner>();
     let hasMeta = false;
-    let active: SolanaSigner | undefined,
+    let active: Signer | undefined,
       selected: string | undefined,
       unwatch: (() => void) | undefined;
-    function activate(s: SolanaSigner, key: string) {
+    function activate(s: Signer, key: string) {
       unwatch?.();
       active = s;
       selected = key;
@@ -167,7 +167,7 @@ export default memo(function WalletBridge({ publish }: Props) {
       active = undefined;
       selected = undefined;
       update();
-      await old?.disconnect();
+      if (old && !("ethereum" in old)) await old.disconnect();
     }
     function update() {
       const options: SolanaSigner[] = [];
@@ -191,7 +191,11 @@ export default memo(function WalletBridge({ publish }: Props) {
       }
       const accounts = active?.accounts() ?? [];
       const address =
-        selected && accounts.includes(selected) ? selected : accounts[0];
+        active && "ethereum" in active
+          ? accounts[0]?.toLowerCase()
+          : selected && accounts.includes(selected)
+            ? selected
+            : accounts[0];
       publish({
         options,
         rescan,

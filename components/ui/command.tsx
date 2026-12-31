@@ -33,7 +33,7 @@ export default function Palette({ close }: { close: () => void }) {
       api<{ name: string; href: string }[]>(
         "users/search?q=" + encodeURIComponent(term),
       ),
-    enabled: term.length >= 2 && term.length <= 46,
+    enabled: term.length >= 2 && term.length <= 100,
     gcTime: 0,
   });
   const items = [
@@ -55,8 +55,14 @@ export default function Palette({ close }: { close: () => void }) {
     const handle = q.trim().replace(/^@/, "");
     items.unshift(["Profile @" + handle, "/u/" + handle]);
   }
-  if (address.safeParse(q.trim()).success)
-    items.unshift(["Scan " + q.trim(), "/receipt?wallet=" + q.trim()]);
+  if (
+    address.safeParse(q.trim()).success ||
+    /^[a-z0-9_:+/-]{26,100}$/i.test(q.trim())
+  )
+    items.unshift([
+      "Scan " + q.trim(),
+      "/receipt?wallet=" + encodeURIComponent(q.trim()),
+    ]);
   for (const b of data?.recent ?? [])
     items.push([
       (b.title || "Battle") + " · " + b.slug + " · " + short(b.walletA),

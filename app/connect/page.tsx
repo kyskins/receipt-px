@@ -5,7 +5,7 @@ import { useApp } from "@/components/shell";
 import { Lock } from "pixelarticons/react/Lock.js";
 const subscribe = () => () => {};
 export default function Connect() {
-  const { t, login, me, busy, installed, walletNames } = useApp();
+  const { t, login, me, busy, installed } = useApp();
   const host = useSyncExternalStore(
     subscribe,
     () => location.host,
@@ -16,11 +16,11 @@ export default function Connect() {
       <section className="panel stack gate">
         <div className="between">
           <span className="row mono">
-            <Lock className="pixel-icon" /> SIWS
+            <Lock className="pixel-icon" /> MULTI-CHAIN
           </span>
           <small>{host}</small>
         </div>
-        <h1>{t("Войти с кошельком", "Connect a Solana wallet")}</h1>
+        <h1>{t("Войти с кошельком", "Connect a wallet")}</h1>
         <p>
           {t(
             "Сверьте домен и адрес в вашем кошельке. Подпишите только сообщение о входе. Транзакций и комиссий нет.",
@@ -33,14 +33,7 @@ export default function Connect() {
         >
           {me
             ? t("Сессия подтверждена", "Session verified")
-            : !host || installed === undefined
-              ? t("Поиск кошелька…", "Checking for wallet…")
-              : installed
-                ? walletNames?.join(" · ")
-                : t(
-                    "Кошелёк Solana не найден",
-                    "No Solana wallet detected in this browser",
-                  )}
+            : "Solana · EVM · TON · TRON · Bitcoin"}
         </div>
         {me ? (
           <Link className="btn primary" href="/profile">
@@ -54,9 +47,7 @@ export default function Connect() {
           >
             {busy
               ? t("Проверьте запрос…", "Check your wallet…")
-              : installed
-                ? t("Выбрать кошелёк", "Choose wallet")
-                : t("Как подключиться", "How to connect")}
+              : t("Выбрать кошелёк", "Choose wallet")}
           </button>
         )}
       </section>

@@ -160,7 +160,9 @@ export function instruction(
     );
   } else if (op === "OPPONENT" || op.startsWith("CLAIM_")) {
     keys.push(...tokens);
-    if (op !== "OPPONENT")
+    // Append readonly PDAs so old Devnet deployments can still parse the prefix.
+    if (op === "OPPONENT") keys.push(key(p.config), key(p.allowed(mint)));
+    else
       data.push(
         Buffer.from([
           op === "CLAIM_CREATOR" ? 0 : op === "CLAIM_OPPONENT" ? 1 : 2,
@@ -202,7 +204,7 @@ export class SolanaEscrowAdapter {
     if (m.network !== "DEVNET" || this.network !== "DEVNET")
       throw new Fault("Mainnet locked", 403);
     const { ix, ensureAta } = instruction(m, op, actor, outcome);
-    if (op === "CREATOR") {
+    if (op === "CREATOR" || op === "OPPONENT") {
       const p = pdas(m.programId!, m.matchCode),
         mint = new PublicKey(m.mint);
       const [cfg, allow, token] = await this.rpc.getMultipleAccountsInfo(

@@ -7,7 +7,7 @@ import { useState, useEffect } from "react";
 import { type BalanceSlip, type Market, formatSol } from "@/lib/live";
 import { useApp, api, useData } from "./shell";
 import { useRouter } from "next/navigation";
-import { address } from "@/lib/model";
+
 import { Avatar } from "./ui/pixel";
 import { Printer } from "pixelarticons/react/Printer.js";
 import { ArrowRight } from "pixelarticons/react/ArrowRight.js";
@@ -242,6 +242,42 @@ export function BalancePaper({
     q = m.market,
     amount = m.lamports === null ? "••••" : formatSol(m.lamports),
     url = origin + "/r/" + slip.slug;
+  const p = slip.portfolio;
+  if (p)
+    return (
+      <article className="paper full solPaper">
+        <div className="paperhead">
+          <b>RECEIPT.PX</b>
+          <span>{p.networks.length > 1 ? "MULTI-CHAIN" : "PORTFOLIO"}</span>
+        </div>
+        <div className="address">
+          {slip.decor?.author ?? "UNVERIFIED / LOOKUP"}
+        </div>
+        <div className="dashed headline">
+          <small>{p.networks.join(" · ").toUpperCase()}</small>
+          <strong>
+            {p.amount === null
+              ? "••••"
+              : p.amount.toLocaleString("en-US", {
+                  maximumFractionDigits: 2,
+                })}{" "}
+            USDT
+          </strong>
+        </div>
+        <Lines rows={p.tokens.map((x) => [x.label, x.pct + " %"])} />
+        <div className="facts">
+          {date(p.time)} · {p.status}
+        </div>
+        <div className="sealrow dashed">
+          <div className="barcode" />
+          <div className="stamp">{slip.decor?.rank?.label ?? p.status}</div>
+        </div>
+        <div className="qr">
+          <QRCodeSVG size={88} marginSize={1} value={url} />
+          <span>{url}</span>
+        </div>
+      </article>
+    );
   return (
     <article className="paper full solPaper">
       <div className="paperhead">
@@ -356,13 +392,13 @@ function PriceSlip() {
               m?.block?.toLocaleString("en-US") ?? "—",
             ],
             [t("Получено", "Retrieved"), m ? date(m.time).slice(11) : "—"],
-            [t("Режим", "Duel mode"), "SOL / USD"],
+            [t("Режим", "Duel mode"), "SOL / USDT"],
           ]}
         />
         <div className="sealrow dashed">
           <div>
             <div className="barcode" />
-            <small>PX · SOLANA</small>
+            <small>PX · MULTI-CHAIN</small>
           </div>
           {q.error ? (
             <button className="link" onClick={() => q.refetch()}>
@@ -381,13 +417,16 @@ export function WalletInput({
   set,
   label,
   required = true,
+  multi = false,
 }: {
   value: string;
   set: (v: string) => void;
   label: string;
   required?: boolean;
+  multi?: boolean;
 }) {
   const { t, me } = useApp();
+  const mine = multi ? me?.walletAddress : me?.primarySolanaWallet;
   return (
     <div className="walletField">
       <Wallet />
@@ -395,14 +434,14 @@ export function WalletInput({
         spellCheck={false}
         autoComplete="off"
         required={required}
-        maxLength={60}
+        maxLength={100}
         value={value}
         onChange={(e) => set(e.target.value.trim())}
         aria-label={label}
         placeholder={label}
       />
-      {me && (
-        <button type="button" onClick={() => set(me.walletAddress)}>
+      {mine && (
+        <button type="button" onClick={() => set(mine)}>
           {t("Мой", "Mine")}
         </button>
       )}
@@ -415,19 +454,19 @@ export function Hero() {
     [busy, working] = useState(false),
     router = useRouter(),
     reduced = useReducedMotion();
+  const cfg = useData<{ demo: boolean }>("chains");
   const print = async () => {
     const wallet = a || me?.walletAddress;
     if (!wallet) {
       router.push("/receipt");
       return;
     }
-    if (!address.safeParse(wallet).success) {
-      toast(t("Проверьте адрес Solana", "Enter a valid Solana address"));
-      return;
-    }
     working(true);
     try {
-      const v = await api<BalanceSlip>("receipts/sol", { wallet });
+      const v = await api<BalanceSlip>("receipts/multi", {
+        wallet,
+        all: !!me && !a,
+      });
       router.push("/r/" + v.slug);
     } catch (e) {
       toast((e as Error).message);
@@ -445,18 +484,19 @@ export function Hero() {
               <i />
               <i />
             </span>
-            SOLANA <span className="hair" />{" "}
+            {cfg.data?.demo ? "DEMO DATA" : "MULTI-CHAIN"}{" "}
+            <span className="hair" />{" "}
             {t("ЖИВАЯ ДУЭЛЬ 1 НА 1", "LIVE WALLET DUELS")}
           </div>
           <h1>
             Band4Band
             <br />
-            <em>{t("на Solana.", "on Solana.")}</em>
+            <em>{t("без границ.", "across chains.")}</em>
           </h1>
           <p>
             {t(
-              "Пригласите друга на дуэль. Сравните баланс SOL или сумму всех подтверждённых активов в USD за 30 секунд.",
-              "Invite a friend to a 30-second duel. Compare your SOL balances or the USD value of your verified portfolios.",
+              "Пригласите друга на дуэль. Сравните баланс SOL или сумму всех подтверждённых активов в USDT за 30 секунд.",
+              "Invite a friend to a 30-second duel. Compare your SOL balances or the USDT value of your verified portfolios.",
             )}
           </p>
           <div className="row startRow">
@@ -477,18 +517,19 @@ export function Hero() {
             }}
           >
             <WalletInput
+              multi
               required={false}
               label={
                 me
                   ? short(me.walletAddress)
-                  : t("Публичный адрес Solana", "Paste a Solana address")
+                  : t("Публичный адрес", "Paste a wallet address")
               }
               value={a}
               set={set}
             />
             <button type="submit" disabled={busy}>
               <Printer />
-              {busy ? t("Печать…", "Printing…") : t("Чек SOL", "Print SOL")}
+              {busy ? t("Печать…", "Printing…") : t("Чек USDT", "Print USDT")}
             </button>
           </form>
           <Link className="link" href="/receipt">

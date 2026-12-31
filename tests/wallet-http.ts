@@ -319,8 +319,10 @@ async function arenaTest() {
   assert.equal(feed.info.stats[0].stack, null);
   assert(!JSON.stringify(feed).includes(a.publicKey));
   assert.equal(feed.emotes.length, 12);
+  const beforeCall = (await read("auth/me", a.cookie)).xp;
   await request(watch, { op: "predict", side: "A" }, a.cookie);
   await request(watch, { op: "predict", side: "B" }, a.cookie, 409);
+  assert.equal((await read("auth/me", a.cookie)).xp, beforeCall + 1);
   await request(watch, { op: "chat", body: "t.me/test" }, a.cookie, 400);
   await request(watch, { op: "chat", body: "GOAT" }, a.cookie);
   await request(watch, { op: "chat", body: "GOAT" }, a.cookie, 429);
@@ -330,9 +332,16 @@ async function arenaTest() {
     b.cookie,
   );
   for (const p of ["og/profile/" + name, "og/" + watch]) {
-    const png = await request(p);
-    assert.equal(png.headers.get("content-type"), "image/png");
-    assert((await png.arrayBuffer()).byteLength > 500);
+    for (const format of ["x", "story"]) {
+      const png = await request(p + "?format=" + format);
+      assert.equal(png.headers.get("cache-control"), "private, no-store");
+      assert.equal(png.headers.get("content-type"), "image/png");
+      const image = Buffer.from(await png.arrayBuffer());
+      assert.deepEqual(
+        [image.readUInt32BE(16), image.readUInt32BE(20)],
+        format === "story" ? [1080, 1350] : [1200, 630],
+      );
+    }
   }
   console.log(
     "Deposit, self-match rejection, filtered chat, predictions and PNG passed",
@@ -353,6 +362,84 @@ async function arenaTest() {
     await request(path + "claim", { action }, cookie, 409);
     assert.equal((await read("stakes", cookie)).credits, 100);
   }
+  if (process.env.PX_ROI_FIXTURE === "1") {
+    const url = new URL(process.env.DATABASE_URL!);
+    assert(
+      process.env.PX_DISPOSABLE_TEST === "1" &&
+        url.hostname === "127.0.0.1" &&
+        url.pathname === "/px_multichain_test" &&
+        !url.search &&
+        process.env.APP_ORIGIN === base,
+    );
+    const { db } = await import("../lib/db");
+    try {
+      // Race two predictions for the last XP slot on a disposable database.
+      const original = await db.bandBattle.findUniqueOrThrow({
+        where: { slug: row.slug },
+      });
+      const initialXp = (await read("auth/me", b.cookie)).xp;
+      const calls = Array.from({ length: 7 }, (_, i) => ({
+        slug: name + "xp" + i,
+        startsAt: new Date(Date.now() + 60000),
+        demo: i === 0,
+        labelA: "A",
+        labelB: "B",
+        metrics: JSON.parse(JSON.stringify(original.metrics)),
+      }));
+      await db.bandBattle.createMany({ data: calls });
+      const predict = (i: number) =>
+        request("b4b/" + calls[i].slug, { op: "predict", side: "A" }, b.cookie);
+      await predict(0);
+      assert.equal((await read("auth/me", b.cookie)).xp, initialXp);
+      for (let i = 1; i <= 4; i++) await predict(i);
+      assert.equal((await read("auth/me", b.cookie)).xp, initialXp + 4);
+      await Promise.all([predict(5), predict(6)]);
+      assert.equal((await read("auth/me", b.cookie)).xp, initialXp + 5);
+      console.log("Practice exclusion and concurrent daily XP cap passed");
+      const roi = await (
+        await request("stakes", { ...match, mode: "ROI_DUEL" }, a.cookie)
+      ).json();
+      const route = "stakes/" + roi.id + "/";
+      await request(route + "join", { confirm: true }, b.cookie);
+      const where = { id: roi.id as string, network: "SANDBOX" as const };
+      const expired = () => new Date(Date.now() - 1000);
+      const expectState = async (status: string) => {
+        for (let i = 0; i < 30; i++) {
+          const m = await db.stakedMatch.findUniqueOrThrow({ where });
+          if (m.status === status) return m;
+          await new Promise((done) => setTimeout(done, 500));
+        }
+        assert.fail("Worker did not reach " + status);
+      };
+      await db.stakedMatch.update({ where, data: { endsAt: expired() } });
+      const disputed = await expectState("DISPUTED");
+      assert(disputed.reason);
+      assert.equal(disputed.claimCreatorRaw, "0");
+      await db.stakedMatch.update({
+        where,
+        data: {
+          joinDeadline: new Date(Date.now() - 3000),
+          resolveDeadline: expired(),
+        },
+      });
+      const refund = await expectState("TIMEOUT_REFUNDED");
+      assert.equal(refund.claimCreatorRaw, refund.stakeAmountRaw);
+      assert.equal(refund.claimOpponentRaw, refund.stakeAmountRaw);
+      for (const [cookie, action] of [
+        [a.cookie, "CLAIM_CREATOR"],
+        [b.cookie, "CLAIM_OPPONENT"],
+      ]) {
+        await request(route + "claim", { action }, cookie);
+        assert.equal((await read("stakes", cookie)).credits, 100);
+      }
+      console.log(
+        "ROI dispute, timeout and both refunds passed",
+        disputed.reason,
+      );
+    } finally {
+      await db.$disconnect();
+    }
+  }
   const cancel = await (await request("stakes", match, a.cookie)).json();
   await request("stakes/" + cancel.id + "/cancel", {}, a.cookie);
   await request(
@@ -368,36 +455,77 @@ async function arenaTest() {
 
 async function staffTest() {
   const { execFileSync } = await import("node:child_process");
-  const label = execFileSync(
-    "docker",
-    [
-      "inspect",
-      "--format",
-      '{{index .Config.Labels "com.docker.compose.project"}} {{range .Mounts}}{{.Type}}{{end}}',
-      "px-walletcheck-db-1",
-    ],
-    { encoding: "utf8" },
-  ).trim();
-  assert.equal(label, "px-walletcheck tmpfs");
-  const sql = (statement: string) =>
-    execFileSync(
+  function createSql() {
+    if (process.env.PX_STAFF_LOCAL === "1") {
+      const url = new URL(process.env.DATABASE_URL!);
+      assert(
+        process.env.PX_DISPOSABLE_TEST === "1" &&
+          url.hostname === "127.0.0.1" &&
+          url.pathname === "/px_multichain_test" &&
+          !url.search &&
+          process.env.APP_ORIGIN === base,
+      );
+      return (statement: string) =>
+        execFileSync(
+          "psql",
+          [
+            "-h",
+            "127.0.0.1",
+            "-p",
+            url.port || "5432",
+            "-U",
+            url.username,
+            "-d",
+            "px_multichain_test",
+            "-X",
+            "-qAt",
+            "-v",
+            "ON_ERROR_STOP=1",
+          ],
+          {
+            input: statement,
+            encoding: "utf8",
+            env: {
+              NODE_ENV: "test",
+              PATH: process.env.PATH,
+              PGPASSWORD: decodeURIComponent(url.password),
+            },
+          },
+        ).trim();
+    }
+    const label = execFileSync(
       "docker",
       [
-        "exec",
-        "-i",
+        "inspect",
+        "--format",
+        '{{index .Config.Labels "com.docker.compose.project"}} {{range .Mounts}}{{.Type}}{{end}}',
         "px-walletcheck-db-1",
-        "psql",
-        "-U",
-        "receipt",
-        "-d",
-        "receipt",
-        "-X",
-        "-qAt",
-        "-v",
-        "ON_ERROR_STOP=1",
       ],
-      { input: statement, encoding: "utf8" },
+      { encoding: "utf8" },
     ).trim();
+    assert.equal(label, "px-walletcheck tmpfs");
+    const sql = (statement: string) =>
+      execFileSync(
+        "docker",
+        [
+          "exec",
+          "-i",
+          "px-walletcheck-db-1",
+          "psql",
+          "-U",
+          "receipt",
+          "-d",
+          "receipt",
+          "-X",
+          "-qAt",
+          "-v",
+          "ON_ERROR_STOP=1",
+        ],
+        { input: statement, encoding: "utf8" },
+      ).trim();
+    return sql;
+  }
+  const sql = createSql();
   const admin = await solana("siws"),
     member = await solana("siws");
   const name = "stafftest" + Date.now().toString().slice(-8);
@@ -410,6 +538,24 @@ async function staffTest() {
   assert.match(id, /^[a-z0-9]+$/i);
   const reason = "Disposable arena verification";
   sql("UPDATE \"User\" SET role='SUPER_ADMIN' WHERE id='" + actor + "'");
+  const freeze = async (enabled: boolean) =>
+    request(
+      "admin/action",
+      { op: "flag", id: "maintenance", enabled, reason },
+      admin.cookie,
+    );
+  await freeze(true);
+  try {
+    await request(
+      "stakes",
+      { mode: "STACK_BRACKET", stake: 20, confirm: true },
+      member.cookie,
+      503,
+    );
+    await request("health");
+  } finally {
+    await freeze(false);
+  }
   const path = "admin/stakes",
     previous = (await get(path)).rules;
   await request(

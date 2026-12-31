@@ -63,6 +63,8 @@ enum TicketStatus {
 }
 
 model User {
+  cachedBreakdown        Json?
+  primarySolanaWallet    String?
   acceptChallenges       Boolean           @default(true)
   excludeFromLeaderboard Boolean           @default(false)
   ageConfirmedAt         DateTime?
@@ -168,9 +170,13 @@ model User {
 }
 
 model WalletNonce {
-  purpose       String  @default("LOGIN")
-  linkUserId    String?
-  linkSessionId String?
+  chainFamily      ChainFamily @default(SOLANA)
+  addressCanonical String      @default("")
+  network          String?
+  intent           String      @default("LOGIN")
+  purpose          String      @default("LOGIN")
+  linkUserId       String?
+  linkSessionId    String?
 
   id            String    @id @default(cuid())
   walletAddress String
@@ -312,13 +318,17 @@ model WatchedWallet {
 }
 
 model TokenModeration {
-  id          String     @id @default(cuid())
-  mintAddress String     @unique
-  symbol      String
-  name        String
-  status      Moderation
-  note        String?
-  updatedAt   DateTime   @updatedAt
+  chainId        String     @default("solana")
+  contractOrMint String     @default("")
+  id             String     @id @default(cuid())
+  mintAddress    String     @unique
+  symbol         String
+  name           String
+  status         Moderation
+  note           String?
+  updatedAt      DateTime   @updatedAt
+
+  @@unique([chainId, contractOrMint])
 }
 
 model Usage {
@@ -605,31 +615,42 @@ model EthereumWallet {
 }
 
 model LinkedWallet {
-  chain          String             @default("SOLANA")
-  id             String             @id @default(cuid())
-  userId         String
-  walletAddress  String             @unique
-  label          String?
-  walletProvider WalletProviderType @default(PHANTOM)
-  isPrimary      Boolean            @default(false)
-  isVerified     Boolean            @default(true)
-  verifiedAt     DateTime?
-  addedAt        DateTime           @default(now())
-  lastUsedAt     DateTime           @default(now())
+  chainFamily      ChainFamily        @default(SOLANA)
+  addressCanonical String             @default("")
+  displayAddress   String             @default("")
+  enabledNetworks  String[]           @default([])
+  providerName     String?
+  loginEnabled     Boolean            @default(true)
+  chain            String             @default("SOLANA")
+  id               String             @id @default(cuid())
+  userId           String
+  walletAddress    String             @unique
+  label            String?
+  walletProvider   WalletProviderType @default(PHANTOM)
+  isPrimary        Boolean            @default(false)
+  isVerified       Boolean            @default(true)
+  verifiedAt       DateTime?
+  addedAt          DateTime           @default(now())
+  lastUsedAt       DateTime           @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@unique([chainFamily, addressCanonical])
   @@index([userId, isPrimary])
 }
 
 model BlockedWallet {
-  id            String   @id @default(cuid())
-  walletAddress String   @unique
-  reason        String
-  blockedById   String?
-  createdAt     DateTime @default(now())
+  chainFamily      ChainFamily @default(SOLANA)
+  addressCanonical String      @default("")
+  id               String      @id @default(cuid())
+  walletAddress    String      @unique
+  reason           String
+  blockedById      String?
+  createdAt        DateTime    @default(now())
 
   blockedBy User? @relation("BlockedByUser", fields: [blockedById], references: [id], onDelete: SetNull)
+
+  @@unique([chainFamily, addressCanonical])
 }
 
 // --- НИКИ И КАРАНТИН (ДЛЯ USER И SQUAD) ---
@@ -1164,10 +1185,14 @@ model BandPrediction {
 }
 
 model WalletValuationCache {
-  walletAddress String   @id
-  data          Json
-  fetchedAt     DateTime @default(now())
-  expiresAt     DateTime
+  verifiedByChainJson Json?
+  partialErrorsJson   Json?
+  hasPartialData      Boolean               @default(false)
+  snapshots           WalletAssetSnapshot[]
+  walletAddress       String                @id
+  data                Json
+  fetchedAt           DateTime              @default(now())
+  expiresAt           DateTime
 
   @@index([expiresAt])
 }
@@ -1186,4 +1211,79 @@ model UserFollow {
   createdAt  DateTime @default(now())
 
   @@id([followerId, followedId])
+}
+
+enum ChainFamily {
+  SOLANA
+  EVM
+  TON
+  TRON
+  BITCOIN
+  SUI
+}
+
+enum AssetStandard {
+  NATIVE
+  SPL
+  TOKEN_2022
+  ERC20
+  JETTON
+  TRC20
+  BTC_UTXO
+  DEFI_POSITION
+}
+
+model ChainConfig {
+  stables              CanonicalStablecoin[]
+  stakeMinLiquidityUsd Decimal               @default(50000) @db.Decimal(18, 2)
+  id                   String                @id // "solana", "ethereum", "arbitrum", "base", "optimism", "polygon", "bsc", "avalanche", "ton", "tron", "bitcoin"
+  chainFamily          ChainFamily
+  name                 String
+  nativeSymbol         String
+  chainIdNumeric       Int? // напр. 1, 8453, 42161 для EVM
+  isEnabled            Boolean               @default(true)
+  isTestnet            Boolean               @default(false)
+  supportsAuth         Boolean               @default(true)
+  supportsValuation    Boolean               @default(true)
+  supportsEscrow       Boolean               @default(false) // true только для Solana с b4b-escrow
+  minPoolLiquidityUsd  Decimal               @default(25000) @db.Decimal(18, 2)
+  cacheTtlSec          Int                   @default(300)
+  sortOrder            Int                   @default(0)
+  updatedAt            DateTime              @updatedAt
+
+  @@unique([chainFamily, chainIdNumeric])
+}
+
+model CanonicalStablecoin {
+  chain          ChainConfig @relation(fields: [chainId], references: [id])
+  id             String      @id @default(cuid())
+  chainId        String // FK на ChainConfig.id
+  contractOrMint String // Точный нормализованный адрес контракта/минта/jetton master
+  symbol         String // USDC, USDT, DAI
+  decimals       Int
+  isVerified     Boolean     @default(true)
+  createdAt      DateTime    @default(now())
+
+  @@unique([chainId, contractOrMint])
+}
+
+model WalletAssetSnapshot {
+  cache             WalletValuationCache @relation(fields: [valuationCacheId], references: [walletAddress], onDelete: Cascade)
+  id                String               @id @default(cuid())
+  valuationCacheId  String
+  chainId           String
+  assetStandard     AssetStandard
+  contractOrMint    String // "NATIVE" для базовой монеты
+  symbol            String
+  decimals          Int
+  balanceRaw        String // BigInt как строка — защита от float-ошибок!
+  priceUsd          Decimal              @db.Decimal(24, 10)
+  usdtValue         Decimal              @db.Decimal(18, 2)
+  liquidityUsd      Decimal?             @db.Decimal(18, 2)
+  isVerifiedCounted Boolean              @default(false)
+  excludeReason     String? // LOW_LIQUIDITY, SCAM_FLAG, UNVERIFIED_CONTRACT, SPAM_AIRDROP, UNCONFIRMED_MEMPOOL
+  updatedAt         DateTime             @updatedAt
+
+  @@index([valuationCacheId, isVerifiedCounted])
+  @@index([chainId, contractOrMint])
 }

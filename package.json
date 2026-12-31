@@ -39,9 +39,13 @@
     "@solana/web3.js": "^1.98.4",
     "@tanstack/react-query": "^5.90.0",
     "@tanstack/react-table": "^8.21.0",
+    "@ton/core": "0.63.1",
+    "@ton/crypto": "4.0.2",
+    "@tonconnect/sdk": "5.1.2",
     "@wallet-standard/app": "1.1.1",
     "@wallet-standard/base": "1.1.1",
     "@wallet-standard/features": "1.1.1",
+    "@walletconnect/universal-provider": "2.26.2",
     "bip322-js": "4.0.1",
     "bitcoinjs-lib": "7.0.5",
     "bs58": "^6.0.0",
@@ -51,6 +55,7 @@
     "ethers": "6.14.1",
     "flag-icons": "^7.9.0",
     "geist": "^1.10.0",
+    "lossless-json": "4.3.4",
     "motion": "^15.0.3",
     "next": "16.5.3",
     "next-themes": "^0.4.6",
@@ -64,16 +69,20 @@
     "rxjs": "7.8.2",
     "server-only": "^0.0.1",
     "sonner": "^2.0.8",
+    "tronweb": "6.5.2",
     "tweetnacl": "^1.0.3",
     "vaul": "^1.1.2",
+    "viem": "2.58.15",
     "zod": "^4.1.0"
   },
   "devDependencies": {
+    "@bitcoinerlab/secp256k1": "1.2.0",
     "@tailwindcss/postcss": "^4.1.0",
     "@types/node": "^24.0.0",
     "@types/qrcode": "1.5.6",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "ecpair": "3.0.2",
     "eslint": "10.17.0",
     "eslint-config-next": "16.5.3",
     "prettier": "^3.6.0",
@@ -93,7 +102,12 @@
     "uuid@11.0.3": "11.1.1",
     "ethers": {
       "ws": "8.23.3"
-    }
+    },
+    "tronweb": {
+      "semver": "7.8.6",
+      "axios": "1.23.0"
+    },
+    "es-toolkit": "1.54.0"
   },
   "allowScripts": {
     "@prisma/client": false,

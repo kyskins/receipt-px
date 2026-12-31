@@ -1,19 +1,32 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Keypair, Transaction } from "@solana/web3.js";
+import {
+  Keypair,
+  SystemInstruction,
+  Transaction,
+  LAMPORTS_PER_SOL,
+} from "@solana/web3.js";
 import {
   grantInstructions,
   grantState,
   GRANT_INTERVAL,
+  GRANT_SOL,
   GRANT_TOKENS,
 } from "../lib/stakes/faucet-transfer";
 import { tokenAccount, tokenProgram } from "../lib/stakes/adapter";
 
-test("Devnet grant creates the recipient ATA and transfers exactly 100 six-decimal tokens without recipient signing", () => {
+test("One distributor signature grants 100 TEST SPL and 0.01 Devnet SOL to the same wallet", () => {
   const source = Keypair.generate(),
     target = Keypair.generate().publicKey,
     mint = Keypair.generate().publicKey;
-  const [create, transfer] = grantInstructions(source.publicKey, target, mint);
+  const instructions = grantInstructions(source.publicKey, target, mint);
+  assert.equal(instructions.length, 3);
+  const [create, transfer, sol] = instructions;
+  const native = SystemInstruction.decodeTransfer(sol);
+  assert(native.fromPubkey.equals(source.publicKey));
+  assert(native.toPubkey.equals(target));
+  assert.equal(native.lamports, 10_000_000n);
+  assert.equal(GRANT_SOL, Number(native.lamports) / LAMPORTS_PER_SOL);
   const destination = tokenAccount(target, mint);
   assert.equal(
     create.programId.toString(),
@@ -40,10 +53,12 @@ test("Devnet grant creates the recipient ATA and transfers exactly 100 six-decim
   const tx = new Transaction({
     feePayer: source.publicKey,
     recentBlockhash: Keypair.generate().publicKey.toBase58(),
-  }).add(create, transfer);
+  }).add(...instructions);
   tx.sign(source);
   assert(tx.verifySignatures());
   assert.equal(tx.signatures.length, 1);
+  assert(tx.signatures[0].publicKey.equals(source.publicKey));
+  assert.equal(Transaction.from(tx.serialize()).instructions.length, 3);
 });
 
 test("Devnet grant keeps an ambiguous delivery pending while the blockhash is valid", () => {

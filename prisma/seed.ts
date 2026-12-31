@@ -1,7 +1,11 @@
+import { seedChains } from "./networks";
 import { catalog } from "./catalog";
 import { db, asJson } from "../lib/db";
 import { defaults, features } from "../lib/model";
 async function seed() {
+  await seedChains();
+  if (process.env.SEED_MULTICHAIN_DEMO === "true")
+    await (await import("./chain-fixtures")).demoProfiles();
   await db.bandEmote.createMany({
     data: "BAND FIRE SKULL CLOWN GOAT CROWN POPCORN DIAMOND ICE BROKE SWORDS ROCKET"
       .split(" ")

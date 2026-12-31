@@ -8,6 +8,8 @@ export type EvmProvider = {
 export type EthereumSigner = {
   name: string;
   ethereum: true;
+  chainId: () => Promise<number>;
+  signIn: (address: string, message: string, id: number) => Promise<string>;
   accounts: () => string[];
   connect: (refresh?: boolean) => Promise<string[]>;
   signEthereum: (
@@ -33,6 +35,43 @@ export function ethereumSigner(
     name,
     ethereum: true,
     accounts: () => keys,
+    async chainId() {
+      return Number(await provider.request({ method: "eth_chainId" }));
+    },
+    async signIn(address, message, id) {
+      async function check() {
+        if (
+          !(await read("eth_accounts")).includes(address) ||
+          Number(await provider.request({ method: "eth_chainId" })) !== id
+        )
+          throw Error("Wallet changed");
+      }
+      if (
+        !message.startsWith(
+          location.host +
+            " wants you to sign in with your Ethereum account:\n" +
+            address +
+            "\n",
+        ) ||
+        !message.includes(
+          "\nURI: " +
+            location.origin +
+            "\nVersion: 1\nChain ID: " +
+            id +
+            "\nNonce: ",
+        )
+      )
+        throw Error("Origin mismatch");
+      await check();
+      const signature = await provider.request({
+        method: "personal_sign",
+        params: [hexlify(toUtf8Bytes(message)), address],
+      });
+      await check();
+      if (typeof signature !== "string" || !/^0x[0-9a-f]*$/i.test(signature))
+        throw Error("Invalid signature");
+      return signature;
+    },
     subscribe(notify) {
       const changed = (addresses?: unknown) => {
         keys = [];

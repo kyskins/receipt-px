@@ -10,28 +10,38 @@ import {
   sessionName,
   validateSession,
 } from "./security";
-import { verifiedWallets } from "./wallets";
+import { families } from "./chains/types";
+import { evaluate } from "./valuation/multichain";
+import { assertAllowedWallets, verifiedWallets } from "./wallets";
 import { valuations } from "./valuation/engine";
 import { suggestLinked } from "./wallets/suggest-linked";
 import { arena } from "./b4b/api";
 import { devnetControls } from "./stakes/controls";
 import { stakeApi } from "./stakes/service";
 import { arenaAdmin } from "./arena-admin";
-import { board, eligible, profit } from "./leaderboard";
+import { networkProfit } from "./board-query";
+import { board, eligible } from "./leaderboard";
 import { nameSchema, publicName } from "./game-config";
 import { profileCard } from "./social";
 import { type Metrics } from "./model";
-import { walletAddress } from "./wallet";
+import { normalizeAddress, detectChainFromAddress } from "./chains/address";
+import { isDemo } from "./chains/providers";
 const visible = {
   status: { in: ["ACTIVE", "VIP"] as ("ACTIVE" | "VIP")[] },
   isDemo: false,
 };
 async function search(raw: string) {
   const term = raw.trim().replace(/^[@[]|\]$/g, "");
-  if (!/^[A-Za-z0-9_]{2,44}$/.test(term)) return [];
-  const address =
-    walletAddress.safeParse(term).success &&
-    !(await db.blockedWallet.findUnique({ where: { walletAddress: term } }));
+  if (!/^[A-Za-z0-9_:/+\-]{2,100}$/.test(term)) return [];
+  const addresses = detectChainFromAddress(term).map(
+    (f) => normalizeAddress(f, term).addressCanonical,
+  );
+  const blocked = await db.blockedWallet.findMany({
+    where: { walletAddress: { in: addresses } },
+  });
+  const available = addresses.filter(
+    (a) => !blocked.some((b) => b.walletAddress === a),
+  );
   const rows = await db.user.findMany({
     where: {
       ...visible,
@@ -39,12 +49,15 @@ async function search(raw: string) {
       OR: [
         { usernameNormalized: { contains: term.toLowerCase() } },
         { squadMember: { squad: { tagNormalized: term.toUpperCase() } } },
-        ...(address
+        ...(available.length
           ? [
               {
                 showWalletsPublic: true,
                 linkedWallets: {
-                  some: { walletAddress: term, isVerified: true },
+                  some: {
+                    addressCanonical: { in: available },
+                    isVerified: true,
+                  },
                 },
               },
             ]
@@ -69,6 +82,67 @@ export async function platform(
     query = req.nextUrl.searchParams,
     ip = metadata(req).ip,
     post = req.method === "POST";
+  if (path === "chains" && !post)
+    return json({
+      demo: isDemo(),
+      projectId:
+        Reflect.get(process.env, "NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID") ||
+        null,
+      chains: await db.chainConfig.findMany({
+        where: { isEnabled: true },
+        select: {
+          id: true,
+          name: true,
+          chainFamily: true,
+          chainIdNumeric: true,
+          supportsAuth: true,
+          supportsValuation: true,
+        },
+        orderBy: { sortOrder: "asc" },
+      }),
+    });
+  if (kind === "valuation") await limit("valuation-ip:" + ip, 60);
+  if (path === "valuation/detect" && post) {
+    const { address } = z
+      .object({ address: z.string().max(100) })
+      .strict()
+      .parse(body);
+    return json(detectChainFromAddress(address));
+  }
+  if (path === "valuation/lookup" && post) {
+    await limit("valuation-lookup:" + ip, 10);
+    const session = await validateSession(req.cookies.get(sessionName)?.value);
+    if (session) await limit("valuation-lookup-user:" + session.userId, 10);
+    const x = z
+      .object({
+        address: z.string().trim().min(1).max(100),
+        chainFamily: z.enum(families).optional(),
+        network: z.string().min(1).max(40).optional(),
+      })
+      .strict()
+      .parse(body);
+    const possible = detectChainFromAddress(x.address);
+    const family =
+      x.chainFamily ?? (possible.length === 1 ? possible[0] : undefined);
+    if (!family || !possible.includes(family))
+      throw new Fault("Check address and choose its network", 400);
+    const a = normalizeAddress(family, x.address);
+    await assertAllowedWallets(db, [a.addressCanonical]);
+    const v = await evaluate([a], { network: x.network });
+    return json({
+      status: "UNVERIFIED / LOOKUP",
+      verified: false,
+      demo: v.demo,
+      estimated: v.estimated,
+      at: v.at,
+      networks: v.networks,
+      amountUsdt: v.networks.length ? v.totalVerifiedUsdt : null,
+      tokens: v.tokens,
+      shares: v.shares,
+      partialErrors: v.partialErrors,
+      hasPartialData: v.hasPartialData,
+    });
+  }
   if (path === "admin/stakes/devnet") {
     await limit("devnet-controls:" + ip, 24);
     return devnetControls(req, body);
@@ -112,7 +186,7 @@ export async function platform(
       if (u.cachedBalanceAt && Date.now() - +u.cachedBalanceAt < 60000)
         throw new Fault("Refresh in 60 seconds", 429);
     }
-    return json((await valuations([u.id]))[0]);
+    return json((await valuations([u.id], 0, post))[0]);
   }
   if (kind !== "u" || !id || parts.length > 3) return;
   await limit("profile-public:" + ip, 100);
@@ -149,6 +223,7 @@ export async function platform(
       acceptChallenges: true,
       cachedBalanceUsdt: true,
       cachedBalanceAt: true,
+      cachedBreakdown: true,
       excludeFromLeaderboard: true,
       followers: {
         where: { followerId: viewer?.id ?? "-" },
@@ -176,7 +251,9 @@ export async function platform(
   const owner = viewer?.id === u.id,
     privileged = owner || ["ADMIN", "SUPER_ADMIN"].includes(viewer?.role ?? "");
   const wallets = await verifiedWallets(db, u.id);
+  const profits = u.showBalancePublic ? await networkProfit(u.id) : [];
   const matches = await db.stakedMatch.findMany({
+    take: 20,
     where: {
       OR: [{ creatorId: u.id }, { opponentId: u.id }],
       status: "RESOLVED",
@@ -224,6 +301,17 @@ export async function platform(
     roi: m?.roi,
     win: m?.win,
     publicKeys: u.showWalletsPublic,
+    breakdown:
+      valid && (privileged || u.showWalletsPublic)
+        ? u.cachedBreakdown
+        : undefined,
+    walletGroups:
+      u.showWalletsPublic || privileged
+        ? wallets.map((w) => ({
+            family: w.chainFamily,
+            displayAddress: w.displayAddress,
+          }))
+        : undefined,
     addresses:
       u.showWalletsPublic || privileged
         ? wallets.map((w) => w.walletAddress)
@@ -231,9 +319,7 @@ export async function platform(
     profit: u.showBalancePublic
       ? ["SANDBOX", "DEVNET", "MAINNET"].map((network) => ({
           network,
-          value: matches
-            .filter((m) => m.network === network)
-            .reduce((n, s) => n + profit(s, u.id), 0),
+          value: profits.find((p) => p.network === network)?.value ?? 0,
         }))
       : undefined,
     replays: matches

@@ -42,7 +42,9 @@ export function CombinedBalance({ handle }: { handle: string }) {
     <div className="balanceStrip">
       <small>
         <Lock className="pixel-icon" aria-hidden />
-        {t("ОБЩИЙ БАЛАНС", "COMBINED BALANCE")}
+        {v?.limited
+          ? t("ЧАСТИЧНЫЙ БАЛАНС", "PARTIAL BALANCE")
+          : t("ОБЩИЙ БАЛАНС", "COMBINED BALANCE")}
       </small>
       {q.isError || (!q.isLoading && v?.usd == null) ? (
         <button className="link" onClick={() => q.refetch()}>

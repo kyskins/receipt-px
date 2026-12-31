@@ -40,94 +40,108 @@ export async function poster(
     errorCorrectionLevel: "M",
   });
   const money = (n: number | null) => (slip?.hideUsd ? "$***" : usd(n, true));
-  const metrics = sol
+  const portfolio = "kind" in v ? v.portfolio : null;
+  const metrics = portfolio
     ? [
-        ["Wallet", short(sol.wallet)],
-        ["Network", "Solana Mainnet"],
-        ["Slot", String(sol.slot)],
-        ["Lamports", sol.lamports ?? "***"],
-        ["Commitment", "Confirmed"],
-        ["Signature", sol.verified ? "SIWS" : "Public scan"],
-        ...(!slip?.hideUsd && sol.market
-          ? [
-              ["SOL / USD", usd(sol.market.usd)],
-              [
-                "Value (est.)",
-                usd((Number(sol.lamports) / 1e9) * sol.market.usd),
-              ],
-            ]
-          : []),
+        ["Status", portfolio.status],
+        ["Networks", String(portfolio.networks.length)],
+        ...portfolio.tokens.map((t) => [t.label, t.pct + "%"]),
       ]
-    : m
+    : sol
       ? [
-          ["Realized P&L", money(m.realized)],
-          ["Unrealized P&L", money(m.unrealized)],
-          ["Total ROI", pct(m.roi, true)],
-          ["Win rate", pct(m.win)],
-          ["Trades", String(m.trades)],
-          ["Avg. trade", money(m.avg)],
-          ["P&L excl. SOL", money(m.exSol)],
-          ["Fees (est.)", slip?.hideUsd ? "$***" : usd(m.fees)],
-          [
-            "Best token",
-            m.coins.length
-              ? m.coins[0].symbol.slice(0, 10) + " " + pct(m.coins[0].roi, true)
-              : "—",
-          ],
-          [
-            "Worst token",
-            m.coins.length
-              ? m.coins.at(-1)!.symbol.slice(0, 10) +
-                " " +
-                pct(m.coins.at(-1)!.roi, true)
-              : "—",
-          ],
+          ["Wallet", short(sol.wallet)],
+          ["Network", "Solana Mainnet"],
+          ["Slot", String(sol.slot)],
+          ["Lamports", sol.lamports ?? "***"],
+          ["Commitment", "Confirmed"],
+          ["Signature", sol.verified ? "SIWS" : "Public scan"],
+          ...(!slip?.hideUsd && sol.market
+            ? [
+                ["SOL / USD", usd(sol.market.usd)],
+                [
+                  "Value (est.)",
+                  usd((Number(sol.lamports) / 1e9) * sol.market.usd),
+                ],
+              ]
+            : []),
         ]
-      : b
+      : m
         ? [
-            [short(b.walletA), short(b.walletB!)],
-            ...(["roi", "win", "trades", "avg", "consistency"] as const).map(
-              (k, i) => {
-                const sides = [b.endSnapshotA, b.endSnapshotB].map((s, j) => {
-                  const n = s?.[k] ?? null;
-                  return n === null
-                    ? "—"
-                    : k === "avg"
-                      ? usd(n)
-                      : k === "roi"
-                        ? pct(
-                            n -
-                              ((j ? b.startSnapshotB : b.startSnapshotA)?.roi ??
-                                0),
-                            true,
-                          )
-                        : k === "win"
-                          ? pct(n)
-                          : String(n);
-                });
-                return [
-                  sides[0],
-                  ["ROI", "Win %", "Trades", "Avg.", "Steady"][i],
-                  sides[1],
-                ];
-              },
-            ),
+            ["Realized P&L", money(m.realized)],
+            ["Unrealized P&L", money(m.unrealized)],
+            ["Total ROI", pct(m.roi, true)],
+            ["Win rate", pct(m.win)],
+            ["Trades", String(m.trades)],
+            ["Avg. trade", money(m.avg)],
+            ["P&L excl. SOL", money(m.exSol)],
+            ["Fees (est.)", slip?.hideUsd ? "$***" : usd(m.fees)],
+            [
+              "Best token",
+              m.coins.length
+                ? m.coins[0].symbol.slice(0, 10) +
+                  " " +
+                  pct(m.coins[0].roi, true)
+                : "—",
+            ],
+            [
+              "Worst token",
+              m.coins.length
+                ? m.coins.at(-1)!.symbol.slice(0, 10) +
+                  " " +
+                  pct(m.coins.at(-1)!.roi, true)
+                : "—",
+            ],
           ]
-        : [];
+        : b
+          ? [
+              [short(b.walletA), short(b.walletB!)],
+              ...(["roi", "win", "trades", "avg", "consistency"] as const).map(
+                (k, i) => {
+                  const sides = [b.endSnapshotA, b.endSnapshotB].map((s, j) => {
+                    const n = s?.[k] ?? null;
+                    return n === null
+                      ? "—"
+                      : k === "avg"
+                        ? usd(n)
+                        : k === "roi"
+                          ? pct(
+                              n -
+                                ((j ? b.startSnapshotB : b.startSnapshotA)
+                                  ?.roi ?? 0),
+                              true,
+                            )
+                          : k === "win"
+                            ? pct(n)
+                            : String(n);
+                  });
+                  return [
+                    sides[0],
+                    ["ROI", "Win %", "Trades", "Avg.", "Steady"][i],
+                    sides[1],
+                  ];
+                },
+              ),
+            ]
+          : [];
   const d = slip?.decor,
     gold = d?.rank?.key === "GOAT";
-  const headline = sol
-    ? (sol.lamports === null ? "***" : formatSol(sol.lamports)) + " SOL"
-    : m
-      ? slip?.hideUsd
-        ? pct(m.roi, true)
-        : money(m.total)
-      : b!.scoreA!.toFixed(1) + " VS " + b!.scoreB!.toFixed(1);
+  const headline = portfolio
+    ? (portfolio.amount === null ? "***" : portfolio.amount.toFixed(2)) +
+      " USDT"
+    : sol
+      ? (sol.lamports === null ? "***" : formatSol(sol.lamports)) + " SOL"
+      : m
+        ? slip?.hideUsd
+          ? pct(m.roi, true)
+          : money(m.total)
+        : b!.scoreA!.toFixed(1) + " VS " + b!.scoreB!.toFixed(1);
   const source = sol
     ? {
         source: "RPC",
         frame: "Mainnet",
-        basis: "Native SOL only · confirmed",
+        basis: portfolio
+          ? "Liquid assets · USDT"
+          : "Native SOL only · confirmed",
         time: sol.time,
       }
     : (m ?? b!.endSnapshotA!);
@@ -162,12 +176,14 @@ export async function poster(
           {gold ? "* RECEIPT.PX *" : "RECEIPT.PX"}
         </span>
         <span style={{ fontSize: story ? 26 : 19 }}>
-          {d?.multi
-            ? "MULTI-WALLET / SOLANA"
-            : source.source +
-              "   /   " +
-              source.frame.toUpperCase() +
-              "   /   SOLANA"}
+          {portfolio
+            ? "MULTI-CHAIN"
+            : d?.multi
+              ? "MULTI-WALLET / SOLANA"
+              : source.source +
+                "   /   " +
+                source.frame.toUpperCase() +
+                "   /   SOLANA"}
         </span>
       </div>
       <div
@@ -194,7 +210,15 @@ export async function poster(
                 marginBottom: 8,
               }}
             >
-              {(d.author || "LOOKUP ONLY") + (d.streak ? " · " + d.streak : "")}
+              {(d.author || "LOOKUP ONLY") +
+                (portfolio
+                  ? " · " +
+                    portfolio.networks
+                      .map((n) => n.slice(0, 4))
+                      .join(" ")
+                      .toUpperCase()
+                  : "") +
+                (d.streak ? " · " + d.streak : "")}
             </div>
           )}
           {b && (
@@ -211,13 +235,15 @@ export async function poster(
             </div>
           )}
           <div style={{ fontSize: story ? 28 : 22, color: gray }}>
-            {sol
-              ? "NATIVE SOL BALANCE"
-              : m
-                ? short(m.wallet) +
-                  "   /   " +
-                  (slip?.hideUsd ? "TOTAL ROI" : "TOTAL P&L")
-                : "WALLET BATTLE   /   DUEL SCORE"}
+            {portfolio
+              ? "PORTFOLIO / USDT"
+              : sol
+                ? "NATIVE SOL BALANCE"
+                : m
+                  ? short(m.wallet) +
+                    "   /   " +
+                    (slip?.hideUsd ? "TOTAL ROI" : "TOTAL P&L")
+                  : "WALLET BATTLE   /   DUEL SCORE"}
           </div>
           <div
             style={{

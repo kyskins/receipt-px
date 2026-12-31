@@ -331,32 +331,45 @@ function PersonTools({
         <button onClick={() => act("clearReactions")}>Clear reactions</button>
       </div>
       <h3>Linked wallets</h3>
-      {u.linkedWallets.map((k) => (
-        <div className="between lineItem" key={k.id}>
-          <b title={k.walletAddress}>
-            {short(k.walletAddress)} {k.isPrimary ? "PRIMARY" : ""}
-          </b>
-          <div className="row">
-            {(u.blocked?.includes(k.walletAddress)
-              ? ["unblock"]
-              : ["primary", "unlink", "block"]
-            ).map((op) => (
-              <button
-                key={op}
-                disabled={
-                  (op === "primary" && k.isPrimary) ||
-                  (op === "unlink" && u.linkedWallets.length < 2)
-                }
-                onClick={() =>
-                  send(u.id, { op, walletAddress: k.walletAddress })
-                }
-              >
-                {op}
-              </button>
-            ))}
+      {[...u.linkedWallets]
+        .sort((a, b) => a.chainFamily.localeCompare(b.chainFamily))
+        .map((k) => (
+          <div className="between lineItem" key={k.id}>
+            <b title={k.displayAddress}>
+              <small>
+                {k.chainFamily} · {k.isVerified ? "VERIFIED" : "UNVERIFIED"} ·{" "}
+                {k.verifiedAt
+                  ? new Date(k.verifiedAt).toLocaleDateString()
+                  : "—"}
+              </small>
+              <span className="netChips">
+                {k.enabledNetworks.map((n) => (
+                  <span key={n}>{n}</span>
+                ))}
+              </span>
+              {short(k.walletAddress)} {k.isPrimary ? "PRIMARY" : ""}
+            </b>
+            <div className="row">
+              {(u.blocked?.includes(k.walletAddress)
+                ? ["unblock"]
+                : ["primary", "unlink", "block"]
+              ).map((op) => (
+                <button
+                  key={op}
+                  disabled={
+                    (op === "primary" && k.isPrimary) ||
+                    (op === "unlink" && u.linkedWallets.length < 2)
+                  }
+                  onClick={() =>
+                    send(u.id, { op, walletAddress: k.walletAddress })
+                  }
+                >
+                  {op}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-      ))}
+        ))}
       <form
         className="row"
         onSubmit={(e) => send(u.id, { op: "streak", ...read(e) })}

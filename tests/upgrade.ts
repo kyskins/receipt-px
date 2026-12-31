@@ -376,6 +376,15 @@ async function main() {
     view = await war();
   }
   assert.equal(view.status, "FINISHED");
+  const poster = await fetch(base + "og/war/" + slug);
+  assert.equal(poster.status, 200);
+  assert.equal(poster.headers.get("content-type"), "image/png");
+  assert.equal(poster.headers.get("cache-control"), "private, no-store");
+  const image = Buffer.from(await poster.arrayBuffer());
+  assert.deepEqual(
+    [image.readUInt32BE(16), image.readUInt32BE(20)],
+    [1200, 630],
+  );
   assert.equal(await db.ledgerEntry.count({ where: { referenceId: w.id } }), 0);
   assert((await db.auditLog.count({ where: { actorId: staff.id } })) >= 19);
   console.log(

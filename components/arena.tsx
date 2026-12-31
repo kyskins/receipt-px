@@ -68,7 +68,7 @@ export function Watch() {
   const hero =
     d?.items.find((v) => v.slug === d.featured) ?? shows[0] ?? d?.items[0];
   return (
-    <main className="wrap page stack">
+    <main className="wrap page stack watchPage">
       <div className="between">
         <div>
           <small>RECEIPT.PX / 05 ROUNDS</small>
@@ -412,6 +412,14 @@ export function Arena({ slug }: { slug: string }) {
           {elapsed < 0 && (
             <div className="row">
               <b>{t("Твой прогноз", "Call the winner")}</b>
+              {!s.demo && (
+                <small>
+                  {t(
+                    "+1 XP за прогноз · до 5 XP в сутки (UTC)",
+                    "+1 XP per call · up to 5 XP per day (UTC)",
+                  )}
+                </small>
+              )}
               {["A", "B"].map((side) => (
                 <button
                   key={side}

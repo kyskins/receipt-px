@@ -18,6 +18,11 @@ const secrets = [
   "HELIUS_API_KEY",
   "SOLANA_RPC_URL",
   "JUPITER_API_KEY",
+  "EVM_RPC_URLS_JSON",
+  "EVM_INDEXER_API_KEY",
+  "TONAPI_KEY",
+  "TRONGRID_API_KEY",
+  "COINGECKO_API_KEY",
 ];
 const root = ".next/static/";
 const files = readdirSync(root, { recursive: true }).filter((n) =>

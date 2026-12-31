@@ -2747,3 +2747,84 @@ svg.pixel-icon,
 @media (max-width: 640px) {
   .tokenFaucet button { width: 100%; }
 }
+
+/* Wallet and network controls */
+.chainTabs {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.chainTabs .tabs {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  width: 100%;
+}
+.chainTabs .tabs button {
+  flex: 1;
+  min-height: 40px;
+  padding: 8px;
+  font-size: 12px;
+}
+.chainTabs > small {
+  color: var(--muted);
+}
+.qrConnect {
+  align-items: center;
+}
+.qrConnect svg {
+  max-width: 100%;
+  height: auto;
+  shape-rendering: crispEdges;
+}
+.netChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.netChips span {
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  font:
+    12px Mono,
+    monospace;
+  text-transform: uppercase;
+}
+.netChips span:first-child {
+  color: var(--accent);
+}
+.portfolioRow form input {
+  flex: 1;
+  min-width: 8rem;
+  width: 0;
+}
+.allocation > div {
+  display: grid;
+  grid-template-columns: minmax(68px, 1fr) 2fr 68px;
+  gap: 8px;
+  align-items: center;
+  font:
+    12px Mono,
+    monospace;
+  text-transform: uppercase;
+}
+.allocation meter {
+  width: 100%;
+  height: 16px;
+  accent-color: var(--accent);
+}
+.allocation b {
+  text-align: right;
+}
+.chainAdmin input:not([type="checkbox"]) {
+  width: 100%;
+  min-width: 0;
+  flex: 1 1 144px;
+}
+.chainAdmin code {
+  overflow-wrap: anywhere;
+}
+.chainAdmin summary {
+  cursor: pointer;
+  padding: 8px 0;
+}

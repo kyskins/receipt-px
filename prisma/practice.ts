@@ -36,6 +36,7 @@ export async function practice() {
           displayName: "Local practice · " + username,
           walletAddress,
           primaryWalletAddress: walletAddress,
+          primarySolanaWallet: walletAddress,
           tags: ["LOCAL_PRACTICE"],
           badges: [],
           linkedWallets: {
@@ -80,6 +81,7 @@ export async function practice() {
       await db.user.update({
         where: { id: u.id },
         data: {
+          primarySolanaWallet: u.walletAddress,
           cachedBalanceUsdt: value + i * 2 + side,
           cachedBalanceAt: new Date(),
         },

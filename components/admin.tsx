@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { ChainAdmin } from "./chain-admin";
 import { ArenaAdmin } from "./arena-admin";
 import { GameAdmin } from "./game-admin";
 import { useState, type ReactNode } from "react";
@@ -37,6 +38,8 @@ type Command = Record<string, unknown> & { op: string };
 type Send = (cmd: Command, label?: string) => void;
 type Props = { level: number; send: Send };
 const names: Record<string, [string, string]> = {
+  chains: ["Сети", "Chains"],
+  assets: ["Активы", "Assets"],
   stakes: ["Ставки", "Stakes"],
   b4b: ["Арена", "Arena"],
   leaderboard: ["Рейтинг", "Leaderboard"],
@@ -113,12 +116,16 @@ export default function Admin({
           </Link>
         ))}
       </div>
-      {["stakes", "b4b", "leaderboard"].includes(page) ? (
+      {["chains", "assets"].includes(page) ? (
+        <ChainAdmin key={page} assets={page === "assets"} />
+      ) : ["stakes", "b4b", "leaderboard"].includes(page) ? (
         <ArenaAdmin key={page} page={page} level={level} />
       ) : (
         <GameAdmin page={page} level={level} id={id} />
       )}
       {[
+        "chains",
+        "assets",
         "stakes",
         "b4b",
         "leaderboard",

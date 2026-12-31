@@ -123,15 +123,15 @@ export function Landing({ data }: { data: Home }) {
     [
       t("Нужен ли Phantom?", "Do I need Phantom?"),
       t(
-        "Чек SOL доступен всем. Для дуэли оба участника входят через Phantom или другой совместимый кошелёк.",
-        "Anyone can print a SOL receipt. To enter Band4Band, both players sign in with Phantom or another compatible Solana wallet.",
+        "Чек доступен всем. Для дуэли подтвердите владение кошельком.",
+        "Anyone can print a receipt. Both players sign in with a supported wallet to enter Band4Band.",
       ),
     ],
     [
       t("На что играют?", "What can I win?"),
       t(
-        "Побеждает больший итоговый баланс в выбранном режиме SOL или USD. Участие бесплатное, без ставок и переводов.",
-        "Band4Band compares balances for free. The larger final balance in the selected mode (SOL or USD) wins. There are no bets, deposits or transfers.",
+        "Побеждает больший итоговый баланс в выбранном режиме SOL или USDT. Участие бесплатное, без ставок и переводов.",
+        "Band4Band compares balances for free. The larger final balance in the selected mode (SOL or USDT) wins. There are no bets, deposits or transfers.",
       ),
     ],
     [
@@ -195,15 +195,15 @@ export function Landing({ data }: { data: Home }) {
             [
               t("Вставьте адрес", "Paste an address"),
               t(
-                "Подойдёт любой публичный кошелёк Solana.",
-                "Use any public Solana wallet.",
+                "Подойдут адреса Solana, EVM, TON, TRON и Bitcoin.",
+                "Use a Solana, EVM, TON, TRON or Bitcoin address.",
               ),
             ],
             [
               t("Напечатайте чек", "Print the receipt"),
               t(
-                "Проверьте баланс SOL и слот.",
-                "Check your SOL balance and the confirmed slot.",
+                "Проверьте сумму в USDT и список учтённых сетей.",
+                "Check the USDT total and the networks included.",
               ),
             ],
             [
@@ -272,24 +272,62 @@ export function ReceiptPage({
     [a, set] = useState(wallet),
     [all, setAll] = useState(initialAll),
     [hall, submitHall] = useState(false),
-    [mode, choose] = useState<"SOL" | "P&L">(
-      slip && !("kind" in slip) ? "P&L" : "SOL",
+    [family, setFamily] = useState("AUTO"),
+    [network, setNetwork] = useState(""),
+    [mode, choose] = useState<"SOL" | "P&L" | "USDT">(
+      slip && !("kind" in slip)
+        ? "P&L"
+        : slip && "kind" in slip && !slip.portfolio
+          ? "SOL"
+          : "USDT",
     ),
     [timeframe, period] = useState<Frame>(
       slip && !("kind" in slip) ? slip.metricsJson.frame : "7d",
     ),
     [hideUsd, hide] = useState(slip?.hideUsd ?? false);
   const { busy, error, run } = useSubmit();
+  const config = useData<{
+    demo: boolean;
+    chains: {
+      id: string;
+      name: string;
+      chainFamily: string;
+      supportsValuation: boolean;
+    }[];
+  }>("chains");
+  const linked = useQuery({
+    queryKey: ["wallets"],
+    queryFn: () =>
+      api<{
+        all: {
+          walletAddress: string;
+          chainFamily: string;
+          displayAddress: string;
+        }[];
+      }>("wallets"),
+    enabled: !!me,
+  });
   const print = () =>
     run(async () => {
-      const key = a || me?.walletAddress || "";
+      if (mode === "USDT") {
+        const v = await api<{ slug: string }>("receipts/multi", {
+          wallet: a || me?.walletAddress,
+          all: !!me && all,
+          hideUsd,
+          family: family === "AUTO" || all ? undefined : family,
+          network: network || undefined,
+        });
+        router.push("/r/" + v.slug);
+        return;
+      }
+      const key = a || me?.primarySolanaWallet || "";
       checkWallet(key);
       const v = await api<Slip | BalanceSlip>(
         mode === "SOL" ? "receipts/sol" : "receipts",
         {
           wallet: key,
           hideUsd,
-          all: !!me && all,
+          all: !!me?.primarySolanaWallet && all,
           ...(mode === "SOL" ? {} : { timeframe }),
         },
       );
@@ -305,7 +343,9 @@ export function ReceiptPage({
   return (
     <main className="wrap page split">
       <div className="stack">
-        <small className="eyebrow">SOLANA / MAINNET</small>
+        <small className="eyebrow">
+          {mode === "USDT" ? "MULTI-CHAIN / USDT" : "SOLANA / MAINNET"}
+        </small>
         <h1>{t("Чек кошелька", "Wallet receipt")}</h1>
         {retired && (
           <p role="status">
@@ -339,23 +379,121 @@ export function ReceiptPage({
             void print();
           }}
         >
-          {pnl ? (
-            <Tabs items={["SOL", "P&L"] as const} value={mode} set={choose} />
+          <Tabs
+            items={
+              pnl
+                ? (["USDT", "SOL", "P&L"] as const)
+                : (["USDT", "SOL"] as const)
+            }
+            value={mode}
+            set={(v) => {
+              choose(v);
+              set("");
+              setNetwork("");
+              setFamily("AUTO");
+            }}
+          />
+          {mode === "USDT" ? (
+            <>
+              {config.data?.demo && <small className="tag">DEMO DATA</small>}
+              {me && (
+                <Tabs
+                  items={["Single", "All wallets"] as const}
+                  value={all ? "All wallets" : "Single"}
+                  set={(v) => {
+                    setAll(v === "All wallets");
+                    set("");
+                    setNetwork("");
+                    setFamily("AUTO");
+                  }}
+                />
+              )}
+              {(!me || !all) && (
+                <>
+                  {me && (
+                    <div className="row">
+                      {linked.data?.all.map((k) => (
+                        <button
+                          type="button"
+                          key={k.walletAddress}
+                          onClick={() => {
+                            set(k.displayAddress);
+                            setFamily(k.chainFamily);
+                            setNetwork("");
+                          }}
+                        >
+                          {k.chainFamily} · {short(k.displayAddress)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <input
+                    aria-label="Public address"
+                    placeholder={
+                      me ? short(me.walletAddress) : "Public address · LOOKUP"
+                    }
+                    value={a}
+                    required={!me}
+                    maxLength={100}
+                    onChange={(e) => {
+                      set(e.target.value);
+                      setFamily("AUTO");
+                      setNetwork("");
+                    }}
+                  />
+                  <select
+                    aria-label="Address format"
+                    value={family}
+                    onChange={(e) => {
+                      setFamily(e.target.value);
+                      setNetwork("");
+                    }}
+                  >
+                    {["AUTO", "SOLANA", "EVM", "TON", "TRON", "BITCOIN"].map(
+                      (f) => (
+                        <option key={f}>{f}</option>
+                      ),
+                    )}
+                  </select>
+                  <select
+                    value={network}
+                    aria-label="Network"
+                    onChange={(e) => setNetwork(e.target.value)}
+                  >
+                    <option value="">All networks</option>
+                    {config.data?.chains
+                      .filter(
+                        (c) =>
+                          c.supportsValuation &&
+                          (family === "AUTO" || c.chainFamily === family),
+                      )
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                  </select>
+                </>
+              )}
+            </>
           ) : (
-            <b>{t("Текущий баланс SOL", "Current SOL balance")}</b>
-          )}
-          {me && <WalletSelector all={all} setAll={setAll} select={set} />}
-          {(!me || !all) && (
-            <WalletInput
-              value={a}
-              set={set}
-              required={!me}
-              label={
-                !a && me
-                  ? short(me.walletAddress)
-                  : t("Адрес Solana", "Solana wallet address")
-              }
-            />
+            <>
+              {me?.primarySolanaWallet && (
+                <WalletSelector all={all} setAll={setAll} select={set} />
+              )}
+              {(!me?.primarySolanaWallet || !all) && (
+                <WalletInput
+                  value={a}
+                  set={set}
+                  required={!me?.primarySolanaWallet}
+                  label={
+                    !a && me?.primarySolanaWallet
+                      ? short(me.primarySolanaWallet)
+                      : t("Адрес Solana", "Solana wallet address")
+                  }
+                />
+              )}
+            </>
           )}
           {mode === "P&L" && me && !hideUsd && (
             <label>
@@ -627,7 +765,7 @@ export function Battles({ wallet = "", id }: { wallet?: string; id?: string }) {
     });
   return (
     <main className="wrap page stack">
-      <small className="eyebrow">PVP / SOLANA</small>
+      <small className="eyebrow">PVP / MULTI-CHAIN</small>
       <h1>{t("Баттлы кошельков", "Wallet battles")}</h1>
       {id && (
         <>
@@ -643,8 +781,8 @@ export function Battles({ wallet = "", id }: { wallet?: string; id?: string }) {
         <h2>Band4Band</h2>
         <p>
           {t(
-            "Два кошелька. Синхронное раскрытие баланса SOL. Раунд длится 30 секунд.",
-            "Two verified wallets. One synchronized SOL reveal. Each round lasts 30 seconds.",
+            "Два кошелька. Синхронное раскрытие баланса SOL или USDT. Раунд длится 30 секунд.",
+            "Two verified wallets. One synchronized SOL or USDT reveal. Each round lasts 30 seconds.",
           )}
         </p>
         <Link href="/band4band" className="btn primary">
