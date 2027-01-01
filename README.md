@@ -1,14 +1,39 @@
-# RECEIPT.PX
+![RECEIPT.PX — One profile. Many wallets.](docs/cover.svg)
 
-[Multi-chain setup, upgrade, API credentials and verification](MULTICHAIN.md)
+<p align="center">
+  <a href="#how-band4band-works">Band4Band</a> &nbsp;·&nbsp;
+  <a href="#run-the-local-release">Quick start</a> &nbsp;·&nbsp;
+  <a href="MULTICHAIN.md">Wallets &amp; networks</a> &nbsp;·&nbsp;
+  <a href="ARENA.md">Devnet</a> &nbsp;·&nbsp;
+  <a href="README.ru.md">На русском</a>
+</p>
 
-Compare SOL or verified portfolio totals in USDT in a live Band4Band room, print a receipt, or draft a squad for a five-lane match. The default interface is English. Russian is available in the header. Some administration, draft controls and diagnostics remain in English.
+**RECEIPT.PX** turns wallet balances into shareable pixel receipts. Link your wallets to one profile, print a snapshot of your portfolio or invite a friend to **Band4Band**, a live, 30-second balance comparison.
 
-[Stakes](http://localhost:3110/stakes) starts in Sandbox. [Band4Band TV](http://localhost:3110/watch) lists live shows and replays. See [arena operations and contract tests](ARENA.md) for the limits of this release.
+## How Band4Band works
+
+**Choose a mode → Share an invite → Both press Ready → Compare the final balances.**
+
+| Mode | What counts | Who can play |
+| --- | --- | --- |
+| **SOL** | Native SOL in each player’s primary Solana wallet, read at the same confirmed slot | Two profiles with linked Solana wallets |
+| **USDT** | Eligible assets across each player’s verified wallets, priced in USDT | Two profiles with complete live valuations |
+
+For example, if you link Phantom and an Ethereum wallet through WalletConnect, the SOL round uses your primary Solana wallet. Switch to USDT to include supported assets from both wallets. Each player sees the totals. If a complete final reading stays unavailable, the room expires without a winner.
+
+> **Closed beta** · A regular Band4Band round requires no deposit. The separate **Stakes** mode uses sandbox credits or test tokens on Solana Devnet. Mainnet staking is disabled.
+
+## What you can share
+
+- **Receipts** — Print a balance or a profit and loss snapshot. Use **Hide amounts** before sharing a public receipt link.
+- **Profiles** — Sign in with any linked wallet that has login enabled. Show your combined USD balance and pinned achievements while keeping wallet addresses private. Watched addresses never count.
+- **Matches** — Follow live shows and replays in **Band4Band TV** or join a squad for a five-lane match.
+
+The interface supports English and Russian. The app uses Next.js, TypeScript, PostgreSQL and Prisma. The Devnet escrow program is written in Rust with Anchor.
 
 ## Run the local release
 
-Use Node.js 24 and Docker Compose v2. In an extracted release, run the following from the directory containing package.json.
+Install **Node.js 24** and **Docker Compose v2**. From the repository root, run these commands on a fresh checkout. Skip `npm run setup` if you already have a configured `.env`.
 
 ```sh
 npm run setup
@@ -17,9 +42,23 @@ docker compose ps -a
 curl --fail http://localhost:3110/api/health
 ```
 
-Setup uses only Node's standard library. It creates a private .env once and refuses to overwrite it. Skip setup if you already have a configured .env. Preserve the database passwords and encryption key during upgrades. Docker supplies its own internal database connection strings. The app listens on loopback. PostgreSQL stays on the private Compose network.
+Open **[localhost:3110](http://localhost:3110)** and choose **Connect**. To add a second wallet to the same account, use **Profile → Link another wallet** while signed in. Signing in separately with a new address creates another profile.
 
-Open [RECEIPT.PX](http://localhost:3110) in a browser with a supported wallet. Both app and db should be healthy. The migrate and permissions jobs should exit with code 0. Use `docker compose down` to stop the stack while retaining the volume. The production seed installs settings, 7 rank tiers, 12 arena reactions, reserved names, 11 achievements and 3 weekly contract templates. It creates no players, receipts or matches.
+| Next step | Guide |
+| --- | --- |
+| Configure WalletConnect, live prices and token coverage | [Multi-chain setup](MULTICHAIN.md) |
+| Run a test match or verify the escrow program | [Arena operations](ARENA.md) |
+| Understand settlement, data flow and scheduled jobs | [Architecture](ARCHITECTURE.md) |
+| Prepare a shared deployment | [Release checklist](LAUNCH_ROLLOUT.md) · [Security](SECURITY.md) |
+
+<details>
+<summary><strong>Local services and data</strong></summary>
+
+Setup creates a private `.env` once and refuses to overwrite it. Docker supplies its own connection strings. The app listens on loopback and PostgreSQL stays on the private Compose network. Both `app` and `db` should be healthy. The `migrate` and `permissions` jobs should exit with code 0. Use `docker compose down` to stop the stack while retaining the volume.
+
+The production seed installs settings, 7 rank tiers, 12 arena reactions, reserved names, 11 achievements and 3 weekly contract templates. It creates no players, receipts or matches. Without valuation sources the portfolio displays **DEMO DATA**. Partial coverage is marked separately. Neither qualifies for a competitive portfolio result.
+
+</details>
 
 ### Upgrading a V1 installation
 
@@ -47,7 +86,8 @@ Without a P&L key, balance receipts and Band4Band remain available. Missing or i
 
 ## Wallet connections
 
-- Use Profile → Link another wallet. Choose Solana for Phantom, MetaMask, Backpack, Solflare and other compatible extensions. Check the full account before signing. If you see only your current account, grant the site access to another account inside the extension and choose Switch account · Reconnect. The app never merges profiles.
+- **WalletConnect** pairs a mobile Ethereum wallet by QR code. Set the public Reown project ID and allow the site origin as described in [Multi-chain setup](MULTICHAIN.md). Confirm the selected account on your phone and sign the message.
+- Use Profile → Link another wallet. Choose Solana for Phantom, MetaMask, Backpack, Solflare and other compatible extensions. Check the full account before signing. If you see only your current account, grant the site access to another account inside the extension and choose Switch account · Reconnect. Profiles are never merged automatically.
 - For a MetaMask address starting with 0x, choose EVM. Grant access to the accounts you intend to link and sign once per address. A single externally owned address covers all active EVM networks. The smart account path requires EIP-1271 on the selected network and a configured RPC.
 - For Ledger, use Chrome or Edge on localhost or HTTPS with a USB data cable. Unlock the device, close Ledger Live and open the updated Solana app. Choose Ledger · USB, match the account index and path, then choose the device. Verify the address and readable off-chain message on its screen. Reject an unexpected transaction or blind-signing prompt. A device without Solana off-chain v0 signing cannot complete the direct flow.
 - Discovery depends on site permissions. Never enter a recovery phrase. Complete migrations through 0010_multichain and run the seed before starting the app.
@@ -64,7 +104,7 @@ Sign in via Solana, EVM, TON, TRON or Bitcoin. Link more wallets under Profile �
 ## Try the product
 
 - [Connect](http://localhost:3110/connect) with a wallet extension. Verify the host, account and text, then sign the network-specific message. Claim a handle or skip it. In [Profile](http://localhost:3110/profile), link another wallet by signing with that new wallet. Any linked wallet with login enabled can enter the same account. When the selected address is already linked, open Phantom, switch accounts, return to the site and select Reconnect if needed. Review the full new address and sign the linking message.
-- Search for @username with Ctrl+K or Cmd+K. Public profiles show unlocked achievement receipts, pins first. The public balance endpoint returns the verified USD total and its check time. It refreshes every 30 seconds. Turn it off in Profile → Showcase. Watch addresses and unsupported assets are excluded. Hiding the balance also redacts verified receipt amounts. Public address search across supported networks is a separate opt-in. SFX is disabled for new profiles, respects saved preferences and supports Replay with sound after browser autoplay restrictions.
+- Search for @username with Ctrl+K or Cmd+K. Public profiles show unlocked achievement receipts, pins first. The profile checks the USD balance every 30 seconds. Limited token coverage is labeled **Partial balance** and is excluded from competitive portfolio comparisons. Turn it off in Profile → Showcase. Watch addresses and unsupported assets are excluded. Hiding the balance also redacts verified receipt amounts. Public address search across supported networks is a separate opt-in. SFX is disabled for new profiles, respects saved preferences and supports Replay with sound after browser autoplay restrictions.
 - [Band4Band](http://localhost:3110/band4band) offers SOL and USDT. SOL compares the two primary Solana addresses. Create a room and send the invite to a different signed-in profile. Both players press Ready. A five-second countdown starts a 30-second round. Each SOL reading compares exact lamports from a single confirmed slot. The first successful reading after time expires settles the result. Each participant can print their own final SOL balance. USDT rounds compare supported assets across all verified addresses. Both players see totals only. An incomplete final read is retried and the room expires without a winner if the sources remain unavailable.
 - [Receipts](http://localhost:3110/receipt) supports single addresses and combined verified wallets. Public address lookups have no rewards. Hide amounts removes the address, raw native balance, dollar amounts, chart and rank from public output. Verified addresses stay hidden on receipts. P&L Hall submission is opt-in and valid for the current UTC week.
 - [Squads](http://localhost:3110/squads) has an emblem editor, invitations, weekly contracts and the draft. Ranked games require six eligible members per side by default, a P&L provider and a 24-hour or seven-day window. Practice games award no points. [Hall](http://localhost:3110/hall) shows eligible published entries.
