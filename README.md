@@ -1,6 +1,7 @@
 ![RECEIPT.PX — One profile. Many wallets.](docs/cover.svg)
 
 <p align="center">
+  <a href="#print-a-receipt">Print a receipt</a> &nbsp;·&nbsp;
   <a href="#how-band4band-works">Band4Band</a> &nbsp;·&nbsp;
   <a href="#run-the-local-release">Quick start</a> &nbsp;·&nbsp;
   <a href="MULTICHAIN.md">Wallets &amp; networks</a> &nbsp;·&nbsp;
@@ -9,6 +10,21 @@
 </p>
 
 **RECEIPT.PX** turns wallet balances into shareable pixel receipts. Link your wallets to one profile, print a snapshot of your portfolio or invite a friend to **Band4Band**, a live, 30-second balance comparison.
+
+<table>
+  <tr>
+    <td width="50%" align="center"><a href="docs/home.png"><img src="docs/home.png" alt="Dark home page with the pixel receipt printer" width="100%"></a><br><strong>Home</strong></td>
+    <td width="50%" align="center"><a href="docs/achievements.png"><img src="docs/achievements.png" alt="Light profile showing five unlocked achievement receipts" width="100%"></a><br><strong>Achievements</strong></td>
+  </tr>
+</table>
+
+*Screenshots and recordings use test wallets and simulated balances on a local build.*
+
+## Print a receipt
+
+The printer feeds out a 30-day trading summary and stamps it **GOAT**. The rank reflects portfolio size, so a player can earn it even after a losing month.
+
+![The printer feeds out a receipt, stamps it and reveals the GOAT rank](docs/printing.gif)
 
 ## How Band4Band works
 
@@ -21,6 +37,10 @@
 
 For example, if you link Phantom and an Ethereum wallet through WalletConnect, the SOL round uses your primary Solana wallet. Switch to USDT to include supported assets from both wallets. Each player sees the totals. If a complete final reading stays unavailable, the room expires without a winner.
 
+**A round in fast-forward.** Both balances appear together after the countdown. AshByte leads at first, then MintRush pulls ahead and wins by 42.55 SOL.
+
+![Band4Band countdown, simultaneous balance reveal and a change of lead before the final result](docs/band4band.gif)
+
 > **Closed beta** · A regular Band4Band round requires no deposit. The separate **Stakes** mode uses sandbox credits or test tokens on Solana Devnet. Mainnet staking is disabled.
 
 ## What you can share
@@ -28,6 +48,13 @@ For example, if you link Phantom and an Ethereum wallet through WalletConnect, t
 - **Receipts** — Print a balance or a profit and loss snapshot. Use **Hide amounts** before sharing a public receipt link.
 - **Profiles** — Sign in with any linked wallet that has login enabled. Show your combined USD balance and pinned achievements while keeping wallet addresses private. Watched addresses never count.
 - **Matches** — Follow live shows and replays in **Band4Band TV** or join a squad for a five-lane match.
+
+<table>
+  <tr>
+    <td width="50%" align="center"><a href="docs/leaderboard.png"><img src="docs/leaderboard.png" alt="Players ranked by their portfolio totals in USDT" width="100%"></a><br><strong>Leaderboard</strong></td>
+    <td width="50%" align="center"><a href="docs/arena.png"><img src="docs/arena.png" alt="A match replay showing the final round" width="100%"></a><br><strong>Band4Band TV</strong></td>
+  </tr>
+</table>
 
 The interface supports English and Russian. The app uses Next.js, TypeScript, PostgreSQL and Prisma. The Devnet escrow program is written in Rust with Anchor.
 
