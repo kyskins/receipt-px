@@ -3,6 +3,7 @@
 <p align="center">
   <a href="#print-a-receipt">Print a receipt</a> &nbsp;·&nbsp;
   <a href="#how-band4band-works">Band4Band</a> &nbsp;·&nbsp;
+  <a href="#band4band-tv">Band4Band TV</a> &nbsp;·&nbsp;
   <a href="#run-the-local-release">Quick start</a> &nbsp;·&nbsp;
   <a href="MULTICHAIN.md">Wallets &amp; networks</a> &nbsp;·&nbsp;
   <a href="ARENA.md">Devnet</a> &nbsp;·&nbsp;
@@ -42,6 +43,12 @@ For example, if you link Phantom and an Ethereum wallet through WalletConnect, t
 ![Band4Band countdown, simultaneous balance reveal and a change of lead before the final result](docs/band4band.gif)
 
 > **Closed beta** · A regular Band4Band round requires no deposit. The separate **Stakes** mode uses sandbox credits or test tokens on Solana Devnet. Mainnet staking is disabled.
+
+## Band4Band TV
+
+Watch MintRush and AshByte trade the lead across five rounds, from Stack Check to the final knockout. This demo replay runs at 2× speed. Crowd reactions are for show and do not affect the result.
+
+![Band4Band TV replay with rising stacks, accuracy shots, crowd reactions and a GOAT KO for MintRush](docs/band4band-tv.gif)
 
 ## What you can share
 
